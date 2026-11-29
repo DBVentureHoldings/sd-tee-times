@@ -92,7 +92,8 @@ export default function RootLayout({
     >
       <body className="cork min-h-screen font-sans text-ink antialiased">
         {/* One-time SVG sprite for the cork-and-paper design: reference with
-            <svg><use href="#cg-cloud" /></svg> (also #cg-rosette, #cg-id). */}
+            <svg><use href="#cg-cloud" /></svg> (also #cg-rosette, #cg-id,
+            #cg-share). */}
         <svg
           aria-hidden="true"
           focusable="false"
@@ -140,6 +141,16 @@ export default function RootLayout({
               <rect x="1" y="1" width="18" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
               <circle cx="6.5" cy="6" r="2" fill="currentColor" />
               <path d="M11 5h5M11 8.5h5M3.5 10.5h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </symbol>
+            <symbol id="cg-share" viewBox="0 0 14 16">
+              <path
+                d="M7 1v9M3.5 4.5 7 1l3.5 3.5M1 8v6a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </symbol>
           </defs>
         </svg>

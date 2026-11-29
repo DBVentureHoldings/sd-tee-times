@@ -8,11 +8,17 @@
  *  - no "undefined" / "NaN" leaking from a missing value
  *  - the unsubscribe link is present
  *
+ *  - no tip-jar / donate link (owner's call, 11/29/26: the emails stay purely
+ *    informational; the site's tip jar is untouched). There is no donate
+ *    option here at all, and the guard throws if one ever leaks in.
+ *  - every link to the site carries utm_source/medium/campaign, except the
+ *    unsubscribe link, which stays a plain functional URL.
+ *
  * HTML is email-safe: tables, inline styles, no external CSS or images.
  * Colours match the site: cream #F5EFE0, Masters green #0E5B3D, red #C8102E.
  */
 import { SITE_URL } from "../../lib/site.js";
-import type { AreaBlock, EmailRow, SectionA } from "./email-select.js";
+import { siteUrl, type AreaBlock, type EmailRow, type SectionA } from "./email-select.js";
 
 export interface RenderedEmail {
   subject: string;
@@ -119,33 +125,24 @@ function rowText(r: EmailRow, withCourse = true): string {
 
 interface FooterOpts {
   token: string;
-  donateUrl?: string;
+  /** utm_campaign for the footer's site link. */
+  campaign: string;
   /** EMAIL_POSTAL_ADDRESS, owner's choice; rendered only when set. */
   postalAddress?: string;
 }
 
-function donateLineText(donateUrl: string): string {
-  return `SD Tee Times is free and I pay for the servers myself. If it saves you a round of frustration, you can chip in for a coffee: ${donateUrl}`;
-}
-
-function footerHtml({ token, donateUrl, postalAddress }: FooterOpts): string {
+function footerHtml({ token, campaign, postalAddress }: FooterOpts): string {
   const small = `margin:0 0 10px 0;font-family:${SANS};font-size:13px;line-height:1.5;color:#555555;`;
   const parts: string[] = [];
-  if (donateUrl) {
-    parts.push(
-      `<p style="${small}">SD Tee Times is free and I pay for the servers myself. If it saves you a round of frustration, you can ${a(donateUrl, "chip in for a coffee", "#555555")}.</p>`,
-    );
-  }
   parts.push(
-    `<p style="${small}">You're getting this because you signed up for tee time emails at ${a(SITE_URL, "sdteetimes.golf", "#555555")}. One email a week. ${a(unsubscribePageUrl(token), "Unsubscribe", "#555555")}</p>`,
+    `<p style="${small}">You're getting this because you signed up for tee time emails at ${a(siteUrl("/", campaign), "sdteetimes.golf", "#555555")}. One email a week. ${a(unsubscribePageUrl(token), "Unsubscribe", "#555555")}</p>`,
   );
   if (postalAddress) parts.push(`<p style="${small}">SD Tee Times, ${esc(postalAddress)}</p>`);
   return parts.join("\n");
 }
 
-function footerText({ token, donateUrl, postalAddress }: FooterOpts): string {
+function footerText({ token, postalAddress }: FooterOpts): string {
   const lines: string[] = [];
-  if (donateUrl) lines.push(donateLineText(donateUrl), "");
   lines.push(
     "You're getting this because you signed up for tee time emails at sdteetimes.golf. One email a week.",
     `Unsubscribe: ${unsubscribePageUrl(token)}`,
@@ -154,7 +151,7 @@ function footerText({ token, donateUrl, postalAddress }: FooterOpts): string {
   return lines.join("\n");
 }
 
-function layout(inner: string, preheader: string, footer: string, isTest: boolean): string {
+function layout(inner: string, preheader: string, footer: string, isTest: boolean, campaign: string): string {
   const testBanner = isTest
     ? `<tr><td style="background:#FFF3B0;padding:8px 16px;font-family:${SANS};font-size:13px;color:${INK};border:2px solid #000000;border-bottom:0;">Test send. The unsubscribe link in this copy uses a fake token and removes nobody.</td></tr>`
     : "";
@@ -174,7 +171,7 @@ function layout(inner: string, preheader: string, footer: string, isTest: boolea
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;">
 ${testBanner}
 <tr><td style="background:${GREEN};border-top:4px solid ${RED};padding:14px 16px;">
-<a href="${esc(SITE_URL)}" style="font-family:${DISPLAY};font-weight:700;font-size:24px;letter-spacing:1px;text-transform:uppercase;color:${CREAM};text-decoration:none;">SD Tee Times</a>
+<a href="${esc(siteUrl("/", campaign))}" style="font-family:${DISPLAY};font-weight:700;font-size:24px;letter-spacing:1px;text-transform:uppercase;color:${CREAM};text-decoration:none;">SD Tee Times</a>
 </td></tr>
 <tr><td style="padding:20px 16px 8px 16px;">
 ${inner}
@@ -189,7 +186,17 @@ ${footer}
 </html>`;
 }
 
-const BAD = [/\u2014/, /\u2013/, /undefined/, /NaN/];
+const BAD = [/\u2014/, /\u2013/, /undefined/, /NaN/, /ko-fi/i, /donat/i, /buy me a coffee/i];
+
+/** Every site link except unsubscribe must carry the utm tags. */
+function untaggedSiteLinks(e: RenderedEmail): string[] {
+  const host = SITE_URL.replace(/^https?:\/\//, "").replace(/\./g, "\\.");
+  const re = new RegExp(`https?://${host}[^\\s"'<>)]*`, "g");
+  const all = `${e.html.replace(/&amp;/g, "&")}\n${e.text}`;
+  return (all.match(re) ?? []).filter(
+    (u) => !/\/(api\/)?unsubscribe\?/.test(u) && !/[?&]utm_campaign=[^&]+/.test(u),
+  );
+}
 
 function check(e: RenderedEmail, token: string): RenderedEmail {
   const all = `${e.subject}\n${e.preheader}\n${e.html}\n${e.text}`;
@@ -199,6 +206,10 @@ function check(e: RenderedEmail, token: string): RenderedEmail {
   const unsub = unsubscribePageUrl(token);
   if (!e.html.includes(esc(unsub)) || !e.text.includes(unsub)) {
     throw new Error("Email render guard: unsubscribe link missing");
+  }
+  const untagged = untaggedSiteLinks(e);
+  if (untagged.length > 0) {
+    throw new Error(`Email render guard: ${untagged.length} site link(s) without utm tags`);
   }
   if (Buffer.byteLength(e.html, "utf8") > 100_000) {
     throw new Error("Email render guard: HTML over 100KB (Gmail clips at 102KB)");
@@ -213,7 +224,6 @@ export interface IntroInput {
   /** Display names of the recipient's course picks, oldest first. */
   coursePicks: string[];
   courseCount: number;
-  donateUrl?: string;
   postalAddress?: string;
   isTest?: boolean;
 }
@@ -228,7 +238,8 @@ function picksSentence(picks: string[]): string | null {
 export function renderIntro(o: IntroInput): RenderedEmail {
   const subject = `${o.isTest ? "[TEST] " : ""}Hey, I'm Daniel. I built SD Tee Times.`;
   const preheader = "What you'll get from me, and how often.";
-  const siteLink = `${SITE_URL}/?utm_source=email&utm_medium=email&utm_campaign=intro`;
+  const campaign = "intro";
+  const siteLink = siteUrl("/", campaign);
   const picks = picksSentence(o.coursePicks);
 
   const paras = [
@@ -245,7 +256,8 @@ export function renderIntro(o: IntroInput): RenderedEmail {
     p(`Talk soon,<br>Daniel`),
   ].join("\n");
 
-  const html = layout(inner, preheader, footerHtml(o), !!o.isTest);
+  const foot = { token: o.token, campaign, postalAddress: o.postalAddress };
+  const html = layout(inner, preheader, footerHtml(foot), !!o.isTest, campaign);
   const text = [
     ...(o.isTest ? ["TEST SEND. The unsubscribe link uses a fake token.", ""] : []),
     ...paras.flatMap((t) => [t, ""]),
@@ -255,7 +267,7 @@ export function renderIntro(o: IntroInput): RenderedEmail {
     "Daniel",
     "",
     "--",
-    footerText(o),
+    footerText(foot),
     "",
   ].join("\n");
 
@@ -268,17 +280,19 @@ export interface DigestInput {
   token: string;
   /** "Nov 27 to 29" */
   rangeLabel: string;
-  fridayKey: string;
+  /** utm_campaign for every link: "digest-<Thursday YYYY-MM-DD>". */
+  campaign: string;
   sectionA: SectionA;
   sectionB: AreaBlock[];
   /** "Thursday 2:10 PM" */
   asOf: string;
   /** The recipient never got the intro: add a short hello. */
   firstEmail: boolean;
-  donateUrl?: string;
   postalAddress?: string;
   isTest?: boolean;
 }
+
+export const FORWARD_LINE = "Forward this to whoever you play with.";
 
 export function digestRowCount(o: Pick<DigestInput, "sectionA" | "sectionB">): number {
   return o.sectionA.rowCount + o.sectionB.reduce((n, b) => n + b.rows.length, 0);
@@ -293,7 +307,8 @@ export function renderDigest(o: DigestInput): RenderedEmail {
   const count = digestRowCount(o);
   // Describe the selection, not the inventory: there are far more open times.
   const preheader = `${count} ${count === 1 ? "pick" : "picks"} for this weekend, as of ${o.asOf}.`;
-  const allLink = `${SITE_URL}/this-weekend?utm_source=email&utm_medium=email&utm_campaign=digest-${o.fridayKey}`;
+  const allLink = siteUrl("/this-weekend", o.campaign);
+  const signupLink = siteUrl("/", o.campaign);
 
   const intro = `Open times for Friday to Sunday as of ${o.asOf}. They go fast, so check the course page before you plan around one.`;
   const hello =
@@ -334,11 +349,11 @@ export function renderDigest(o: DigestInput): RenderedEmail {
     if (A.empty.length > 0) {
       const names = A.empty.map((m) => a(m.url, m.courseName));
       const namesText = A.empty.map((m) => m.courseName);
-      const tail = "Cancellations do show up, so it's worth another look.";
+      const tail = `Cancellations do show up, so it's worth another look at the course ${A.empty.length === 1 ? "page" : "pages"}.`;
       html.push(
-        p(`Nothing open this weekend at ${listJoin(names)} as of ${esc(o.asOf)}. ${esc(tail)}`, "margin-top:10px;"),
+        p(`Nothing open this weekend yet at ${listJoin(names)} as of ${esc(o.asOf)}. ${esc(tail)}`, "margin-top:10px;"),
       );
-      text.push("", `Nothing open this weekend at ${listJoin(namesText)} as of ${o.asOf}. ${tail}`);
+      text.push("", `Nothing open this weekend yet at ${listJoin(namesText)} as of ${o.asOf}. ${tail}`);
       for (const m of A.empty) text.push(m.url);
     }
     if (A.unchecked.length > 0) {
@@ -374,13 +389,19 @@ export function renderDigest(o: DigestInput): RenderedEmail {
 
   html.push(button(allLink, "See all weekend times"));
   text.push("", `See all weekend times: ${allLink}`, "");
+  const forwardTail = "They can sign up for their own at";
+  html.push(
+    p(`<strong>${esc(FORWARD_LINE)}</strong> ${esc(forwardTail)} ${a(signupLink, "sdteetimes.golf")}.`),
+  );
+  text.push(`${FORWARD_LINE} ${forwardTail} sdteetimes.golf: ${signupLink}`, "");
   html.push(p(`Reply if a time or price looks off.<br>Daniel`));
-  text.push("Reply if a time or price looks off.", "Daniel", "", "--", footerText(o), "");
+  const foot = { token: o.token, campaign: o.campaign, postalAddress: o.postalAddress };
+  text.push("Reply if a time or price looks off.", "Daniel", "", "--", footerText(foot), "");
 
   const rendered: RenderedEmail = {
     subject,
     preheader,
-    html: layout(html.join("\n"), preheader, footerHtml(o), !!o.isTest),
+    html: layout(html.join("\n"), preheader, footerHtml(foot), !!o.isTest, o.campaign),
     text: text.join("\n"),
   };
   return check(rendered, o.token);

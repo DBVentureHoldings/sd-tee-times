@@ -8,10 +8,11 @@
  *
  * Defaults: --kind=digest --mode=preview. With no flags it sends nothing.
  *
- * preview  Renders HTML + text for ONE fake recipient into --out. Reads tee
- *          times (and counts real recipients, counts only). No email is sent
- *          and nothing is written to the database. Renders the footer both
- *          without a donate link and with one (DONATE_URL, or a placeholder).
+ * preview  Renders HTML + text for fake recipients into --out: a digest with
+ *          no picks, 1 course, 3 courses, a picked course with nothing open,
+ *          and a first email (with the hello). Reads tee times (and counts
+ *          real recipients, counts only). No email is sent and nothing is
+ *          written to the database.
  * test     Sends ONE email to ALERT_EMAIL (the owner) with a fake unsubscribe
  *          token and a "[TEST]" subject. No database writes.
  * send     Real recipients. Refuses unless ALL hold, checked in this order:
@@ -19,18 +20,29 @@
  *            RESEND_API_KEY + a bare EMAIL_FROM address not on resend.dev,
  *            the email_log table exists (migration 0007),
  *            and for a digest: data under 6 hours old and something to show.
+ *          A scheduled GitHub run (GITHUB_EVENT_NAME=schedule) may only send
+ *          the digest; it refuses --kind=intro.
+ *
+ * No tip-jar / donate link in any email (owner's decision 11/29/26). There is
+ * no option for one: DONATE_URL is ignored here, and the templates' render
+ * guard throws if one appears.
  *
  * Idempotency: email_log has one row per (address, kind, period). A row is
  * claimed (status 'pending') before the send and marked 'sent' after; a failed
  * send deletes its claim so a later run can retry. The intro goes out once per
- * address ever; the digest at most once per address per weekend. A digest to
+ * address ever; the digest at most once per address per weekend (period = the
+ * Friday of the target weekend, which is the same for every run from Monday
+ * to Sunday of that week, so a manual re-run or a late duplicate cron finds
+ * the claims and skips). A digest to
  * someone who never got the intro carries a short hello and also claims the
  * intro, so they never get a separate intro later.
  *
  * Rate limits (Resend free tier: 2/s, 100/day, 3,000/month): one send every
  * 600 ms; EMAIL_DAILY_CAP (default 80, leaving room for the owner's scrape and
  * health alerts) and EMAIL_MONTHLY_CAP (default 2,500) counted from email_log;
- * --limit per run (default 50).
+ * --limit per run (default 50). Recipients cut off by any of these are
+ * logged with a ::warning:: annotation; they stay eligible for a re-run on the
+ * same weekend and go to the FRONT of the queue next week (orderForBudget).
  *
  * Output is counts only. The repo and its CI logs are public: never print an
  * address or a token.
@@ -42,6 +54,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "./_shared/supabase.js";
 import { sendResend } from "./_shared/resend.js";
 import {
+  countMessages,
+  mergeRecipients,
+  orderForBudget,
+  type Recipient,
+} from "./_shared/email-recipients.js";
+import {
+  addDays,
   asOfLabel,
   buildDigestData,
   buildSectionA,
@@ -67,7 +86,6 @@ const STALE_LIMIT_MS = 6 * 60 * 60 * 1000;
 const WINDOW_DAYS = 14;
 const SEND_GAP_MS = 600;
 const FAKE_TOKEN = "00000000-0000-4000-8000-000000000000";
-const PLACEHOLDER_DONATE = "https://example.com/donate";
 const DEFAULT_PREVIEW_PICKS = ["riverwalk"];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -187,13 +205,6 @@ async function emailLogExists(sb: SupabaseClient): Promise<boolean> {
 const MISSING_LOG =
   "email_log table is missing. Run supabase/migrations/0007_email_log.sql in the Supabase SQL editor first. Nothing was sent.";
 
-interface Recipient {
-  email: string; // lowercase, trimmed
-  token: string | null;
-  /** course_alerts slugs, oldest signup first. */
-  picks: string[];
-}
-
 async function fetchAll<T>(
   sb: SupabaseClient,
   table: string,
@@ -221,59 +232,12 @@ async function loadRecipients(sb: SupabaseClient): Promise<Map<string, Recipient
     "subscribers",
     "id, email, unsub_token, created_at",
   );
-  const alerts = await fetchAll<{ email: string; course_slug: string }>(
+  const alerts = await fetchAll<{ email: string; course_slug: string; unsub_token: string | null }>(
     sb,
     "course_alerts",
-    "id, email, course_slug, created_at",
+    "id, email, course_slug, unsub_token, created_at",
   );
-  const map = new Map<string, Recipient>();
-  for (const s of subs) {
-    const e = s.email.trim().toLowerCase();
-    if (!e) continue;
-    if (!map.has(e)) map.set(e, { email: e, token: s.unsub_token, picks: [] });
-  }
-  for (const a of alerts) {
-    const e = a.email.trim().toLowerCase();
-    if (!e) continue;
-    let r = map.get(e);
-    if (!r) {
-      r = { email: e, token: null, picks: [] };
-      map.set(e, r);
-    }
-    if (!r.picks.includes(a.course_slug)) r.picks.push(a.course_slug);
-  }
-  return map;
-}
-
-/**
- * A course_alerts address with no subscribers row has no unsubscribe token.
- * Create the subscribers row (service role) so it gets one. Nobody is dropped.
- */
-async function backfillTokens(sb: SupabaseClient, recipients: Map<string, Recipient>): Promise<number> {
-  let n = 0;
-  for (const r of recipients.values()) {
-    if (r.token) continue;
-    const ins = await sb
-      .from("subscribers")
-      .insert({ email: r.email, source: "course-alert-backfill" })
-      .select("unsub_token")
-      .maybeSingle();
-    if (ins.error && (ins.error as { code?: string }).code !== "23505") throw ins.error;
-    let token = (ins.data as { unsub_token?: string } | null)?.unsub_token ?? null;
-    if (!token) {
-      const pattern = r.email.replace(/[\\%_]/g, (m) => "\\" + m);
-      const sel = await sb.from("subscribers").select("email, unsub_token").ilike("email", pattern);
-      if (sel.error) throw sel.error;
-      const hit = ((sel.data ?? []) as Array<{ email: string; unsub_token: string }>).find(
-        (x) => x.email.trim().toLowerCase() === r.email,
-      );
-      token = hit?.unsub_token ?? null;
-    }
-    if (!token) throw new Error("backfill: could not read back an unsubscribe token");
-    r.token = token;
-    n++;
-  }
-  return n;
+  return mergeRecipients(subs, alerts);
 }
 
 async function loggedEmails(sb: SupabaseClient, kind: Kind, period: string): Promise<Set<string>> {
@@ -294,13 +258,23 @@ async function loggedEmails(sb: SupabaseClient, kind: Kind, period: string): Pro
   return out;
 }
 
+/** Messages sent in the last `ms` (a digest + its hello intro row count once). */
 async function countSince(sb: SupabaseClient, ms: number): Promise<number> {
-  const { count, error } = await sb
-    .from("email_log")
-    .select("id", { head: true, count: "exact" })
-    .gte("sent_at", new Date(Date.now() - ms).toISOString());
-  if (error) throw error;
-  return count ?? 0;
+  const since = new Date(Date.now() - ms).toISOString();
+  const rows: Array<{ resend_id: string | null }> = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await sb
+      .from("email_log")
+      .select("id, resend_id")
+      .gte("sent_at", since)
+      .order("id", { ascending: true })
+      .range(offset, offset + 999);
+    if (error) throw error;
+    const page = (data ?? []) as Array<{ resend_id: string | null }>;
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return countMessages(rows);
 }
 
 /** Claim (kind, period) for an address. false when it was already claimed. */
@@ -343,12 +317,11 @@ function pickNames(slugs: string[]): string[] {
 
 const POSTAL = process.env.EMAIL_POSTAL_ADDRESS?.trim() || undefined;
 
-function renderIntroFor(token: string, picks: string[], donateUrl: string | undefined, isTest: boolean) {
+function renderIntroFor(token: string, picks: string[], isTest: boolean) {
   return renderIntro({
     token,
     coursePicks: pickNames(picks),
     courseCount: courseCounts().total,
-    donateUrl,
     postalAddress: POSTAL,
     isTest,
   });
@@ -360,22 +333,21 @@ function renderDigestFor(
   token: string,
   picks: string[],
   firstEmail: boolean,
-  donateUrl: string | undefined,
   isTest: boolean,
 ): { email: RenderedEmail; rows: number; areas: Array<[string, number]> } {
-  const campaign = `digest-${data.weekend.fridayKey}`;
+  // Thursday's date (the scheduled send day), even for a re-run on Friday.
+  const campaign = `digest-${data.weekend.thursdayKey}`;
   const sectionA = buildSectionA(data, picks, campaign);
   const sectionB = buildSectionB(data, new Set(picks), sectionA.rowCount, campaign);
   const days = data.remainingDayKeys.length > 0 ? data.remainingDayKeys : data.weekend.dayKeys;
   const email = renderDigest({
     token,
     rangeLabel: weekendRangeLabel(days[0], days[days.length - 1]),
-    fridayKey: data.weekend.fridayKey,
+    campaign,
     sectionA,
     sectionB,
     asOf,
     firstEmail,
-    donateUrl,
     postalAddress: POSTAL,
     isTest,
   });
@@ -383,6 +355,37 @@ function renderDigestFor(
     email,
     rows: digestRowCount({ sectionA, sectionB }),
     areas: sectionB.map((b) => [b.label, b.rows.length]),
+  };
+}
+
+/**
+ * Fake recipients for the preview: 1 course (--picks), 3 courses (--picks
+ * padded with other courses that have weekend times), and a picked course
+ * with nothing open. If no freshly scraped course is empty this weekend, the
+ * empty state is shown by hiding one course's weekend rows in a copy of the
+ * data (preview only; the real send never does this).
+ */
+function previewVariants(data: DigestData, picks: string[]) {
+  const one = picks.slice(0, 1);
+  const withRows = [...data.bySlug.keys()].sort();
+  const three = [...picks];
+  for (const s of withRows) {
+    if (three.length >= 3) break;
+    if (!three.includes(s)) three.push(s);
+  }
+  const realEmpty = [...data.freshSlugs].sort().find((s) => !data.bySlug.has(s) && getCourse(s));
+  if (realEmpty) {
+    return { one, three: three.slice(0, 3), emptySlug: realEmpty, emptyData: data, emptySimulated: false };
+  }
+  const emptySlug = one[0] ?? withRows[0];
+  const bySlug = new Map(data.bySlug);
+  bySlug.delete(emptySlug);
+  return {
+    one,
+    three: three.slice(0, 3),
+    emptySlug,
+    emptyData: { ...data, bySlug } as DigestData,
+    emptySimulated: true,
   };
 }
 
@@ -407,11 +410,14 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const now = new Date();
   const sb = supabaseAdmin();
-  const donateEnv = process.env.DONATE_URL?.trim() || undefined;
+  // No donate link in emails, whatever DONATE_URL says (see header).
   const replyTo = process.env.EMAIL_REPLY_TO?.trim() || undefined;
   const maxPick = envInt("EMAIL_MAX_PICK_PRICE_CENTS", DEFAULT_MAX_PICK_PRICE_CENTS);
 
   // ---- gates (before any network send or DB write)
+  if (process.env.GITHUB_EVENT_NAME === "schedule" && opts.kind !== "digest") {
+    fail("a scheduled run may only send the digest. Nothing was sent.");
+  }
   if (opts.mode === "send") {
     if (opts.confirm !== "SEND") fail("mode=send needs --confirm=SEND. Nothing was sent.");
     if (process.env.EMAILS_ENABLED !== "true") {
@@ -473,25 +479,28 @@ async function main() {
       writeFileSync(join(outDir, `${name}.html`), e.html);
       writeFileSync(join(outDir, `${name}.txt`), `Subject: ${e.subject}\nPreheader: ${e.preheader}\n\n${e.text}`);
     };
-    const donateOn = donateEnv ?? PLACEHOLDER_DONATE;
     const summary: string[] = [`kind: ${opts.kind}`, `generated: ${now.toISOString()}`, `fake recipient picks: ${opts.picks.join(", ")}`];
     let primary: RenderedEmail;
     if (opts.kind === "intro") {
-      primary = renderIntroFor(FAKE_TOKEN, opts.picks, donateOn, false);
-      write("intro-with-donate", primary);
-      write("intro-no-donate", renderIntroFor(FAKE_TOKEN, opts.picks, undefined, false));
-      write("intro-no-picks-no-donate", renderIntroFor(FAKE_TOKEN, [], undefined, false));
+      primary = renderIntroFor(FAKE_TOKEN, opts.picks, false);
+      write("intro", primary);
+      write("intro-no-picks", renderIntroFor(FAKE_TOKEN, [], false));
     } else {
-      const d = renderDigestFor(data!, asOf, FAKE_TOKEN, opts.picks, false, donateOn, false);
-      primary = d.email;
-      write("digest-with-donate", d.email);
-      write("digest-no-donate", renderDigestFor(data!, asOf, FAKE_TOKEN, opts.picks, false, undefined, false).email);
-      write("digest-first-email-with-donate", renderDigestFor(data!, asOf, FAKE_TOKEN, opts.picks, true, donateOn, false).email);
-      write("digest-first-email-no-donate", renderDigestFor(data!, asOf, FAKE_TOKEN, opts.picks, true, undefined, false).email);
+      const d = data!;
+      const v = previewVariants(d, opts.picks);
+      const one = renderDigestFor(d, asOf, FAKE_TOKEN, v.one, false, false);
+      primary = one.email;
+      write("digest-no-picks", renderDigestFor(d, asOf, FAKE_TOKEN, [], false, false).email);
+      write("digest-1-course", one.email);
+      write("digest-3-courses", renderDigestFor(d, asOf, FAKE_TOKEN, v.three, false, false).email);
+      write("digest-course-nothing-open", renderDigestFor(v.emptyData, asOf, FAKE_TOKEN, [v.emptySlug], false, false).email);
+      write("digest-first-email", renderDigestFor(d, asOf, FAKE_TOKEN, v.one, true, false).email);
       summary.push(
-        `weekend (period): ${period}`,
-        `rows shown: ${d.rows}`,
-        ...d.areas.map(([label, n]) => `  ${label}: ${n}`),
+        `weekend (period / dedupe key): ${period}`,
+        `utm_campaign: digest-${d.weekend.thursdayKey}`,
+        `variants: no picks; 1 course [${v.one.join(", ")}]; 3 courses [${v.three.join(", ")}]; nothing open [${v.emptySlug}${v.emptySimulated ? ", simulated by hiding its weekend rows" : ""}]; first email`,
+        `rows shown (1 course): ${one.rows}`,
+        ...one.areas.map(([label, n]) => `  ${label}: ${n}`),
         `freshness: ${staleNote}${stale ? " STALE: test/send would refuse." : ""}`,
         `stale courses skipped: ${staleCourses}`,
       );
@@ -501,8 +510,8 @@ async function main() {
 
     // Real recipient counts (counts only; read-only).
     const recips = await loadRecipients(sb);
-    const needBackfill = [...recips.values()].filter((r) => !r.token).length;
-    summary.push(`recipients: ${recips.size} total, ${needBackfill} need a subscribers row (backfill on send)`);
+    const noToken = [...recips.values()].filter((r) => !r.token).length;
+    summary.push(`recipients: ${recips.size} total, ${noToken} with no unsubscribe token (would be skipped)`);
     if (logExists) {
       const introDone = await loggedEmails(sb, "intro", "once");
       const periodDone = opts.kind === "intro" ? introDone : await loggedEmails(sb, "digest", period);
@@ -525,8 +534,8 @@ async function main() {
   if (opts.mode === "test") {
     const e =
       opts.kind === "intro"
-        ? renderIntroFor(FAKE_TOKEN, opts.picks, donateEnv, true)
-        : renderDigestFor(data!, asOf, FAKE_TOKEN, opts.picks, false, donateEnv, true).email;
+        ? renderIntroFor(FAKE_TOKEN, opts.picks, true)
+        : renderDigestFor(data!, asOf, FAKE_TOKEN, opts.picks, false, true).email;
     const res = await sendResend({
       apiKey,
       from: fromHeader,
@@ -547,8 +556,19 @@ async function main() {
   const recips = await loadRecipients(sb);
   const done = await loggedEmails(sb, opts.kind, period);
   const introDone = opts.kind === "intro" ? done : await loggedEmails(sb, "intro", "once");
-  const eligible = [...recips.values()].filter((r) => !done.has(r.email));
-  const backfilled = await backfillTokens(sb, new Map(eligible.map((r) => [r.email, r])));
+  // Last weekend's digest list: anyone NOT on it goes first, so the budget
+  // never cuts off the same people two weeks running.
+  const prevDone =
+    opts.kind === "digest" ? await loggedEmails(sb, "digest", addDays(period, -7)) : new Set<string>();
+  // Every row in both tables carries an unsub_token (not null in 0005/0006),
+  // so this is defensive: never send without a working unsubscribe link.
+  // The send path writes nothing outside email_log.
+  const noToken = [...recips.values()].filter((r) => !r.token).length;
+  if (noToken > 0) console.warn(`send-emails: ${noToken} recipient(s) have no unsubscribe token; skipped.`);
+  const eligible = orderForBudget(
+    [...recips.values()].filter((r) => r.token && !done.has(r.email)),
+    prevDone,
+  );
 
   const sentDay = await countSince(sb, 24 * 3_600_000);
   const sentMonth = await countSince(sb, 30 * 24 * 3_600_000);
@@ -565,13 +585,16 @@ async function main() {
       continue;
     }
     let alsoIntro = false;
+    // Once Resend has accepted the email it is never unclaimed: a pending
+    // row already blocks a resend (loggedEmails counts it as done), so a
+    // failed markSent costs a log status, never a second email.
     try {
       let e: RenderedEmail;
       if (opts.kind === "intro") {
-        e = renderIntroFor(r.token!, r.picks, donateEnv, false);
+        e = renderIntroFor(r.token!, r.picks, false);
       } else {
         alsoIntro = !introDone.has(r.email) && (await claim(sb, r.email, "intro", "once"));
-        e = renderDigestFor(data!, asOf, r.token!, r.picks, alsoIntro, donateEnv, false).email;
+        e = renderDigestFor(data!, asOf, r.token!, r.picks, alsoIntro, false).email;
       }
       const res = await sendResend({
         apiKey,
@@ -584,10 +607,16 @@ async function main() {
         headers: headersFor(r.token!),
         idempotencyKey: idemKey(opts.kind, period, r.email),
       });
-      await markSent(sb, r.email, opts.kind, period, res.id);
-      if (alsoIntro) await markSent(sb, r.email, "intro", "once", res.id);
       sent++;
       consecutive = 0;
+      try {
+        await markSent(sb, r.email, opts.kind, period, res.id);
+        if (alsoIntro) await markSent(sb, r.email, "intro", "once", res.id);
+      } catch (markErr) {
+        console.warn(
+          `send-emails: one email was sent but marking it sent failed; its claim is kept so it is not resent: ${errText(markErr)}`,
+        );
+      }
     } catch (err) {
       failed++;
       consecutive++;
@@ -603,8 +632,21 @@ async function main() {
   }
 
   const left = eligible.length - batch.length;
+  if (left > 0) {
+    const capRoom = Math.max(0, Math.min(dailyCap - sentDay, monthlyCap - sentMonth));
+    const why =
+      opts.limit < capRoom
+        ? `the per-run --limit (${opts.limit}; cap room was ${capRoom})`
+        : `the send cap (room ${capRoom}; daily ${sentDay}/${dailyCap}, monthly ${sentMonth}/${monthlyCap} before this run; --limit ${opts.limit})`;
+    const again =
+      opts.kind === "digest"
+        ? "They are not lost: a manual re-run later this weekend picks them up (once the cap allows), and next week they go to the front of the queue."
+        : "A later run picks them up.";
+    // ::warning:: shows as an annotation on the GitHub run.
+    console.log(`::warning::send-emails: SEND BUDGET HIT. ${left} recipient(s) not sent this run because of ${why}. ${again}`);
+  }
   console.log(
-    `${opts.kind} (${period}): ${recips.size} on the list, ${eligible.length} eligible, ${sent} sent, ${skipped} skipped, ${failed} failed, ${backfilled} backfilled, ${left} left for a later run (daily ${sentDay}/${dailyCap}, monthly ${sentMonth}/${monthlyCap} before this run).`,
+    `${opts.kind} (${period}): ${recips.size} on the list, ${eligible.length} eligible, ${sent} sent, ${skipped} skipped, ${failed} failed, ${noToken} skipped for no token, ${left} left for a later run (daily ${sentDay}/${dailyCap}, monthly ${sentMonth}/${monthlyCap} before this run).`,
   );
   if (failed > 0) process.exit(1);
 }

@@ -1,6 +1,7 @@
 "use client";
 import { track } from "@vercel/analytics";
 import { DONATE_URL } from "@/lib/site";
+import { ShareSiteLink } from "./ShareSiteLink";
 
 import { useRef, useState } from "react";
 
@@ -91,6 +92,7 @@ export function AlertCaptureForm({
           </a>{" "}
           if it helps.
         </p>
+        <ShareSiteLink source={source} />
       </section>
     );
   }

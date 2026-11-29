@@ -1,6 +1,7 @@
 import {
   courseDisplayName,
   currentFees,
+  currentNightFees,
   type CourseFacts as CourseFactsData,
   type CourseMeta,
 } from "@/lib/courses";
@@ -88,6 +89,41 @@ export function FeesTable({
   );
 }
 
+/**
+ * "Night golf" sub-block (facts.nightGolf): its own sentences, rate card and
+ * source line, because it was read on a different date from the rest. Also
+ * used by /night-golf-san-diego, which passes `heading={false}`.
+ */
+export function NightGolfFacts({
+  night,
+  fees,
+  heading = true,
+}: {
+  night: NonNullable<CourseFactsData["nightGolf"]>;
+  fees?: NonNullable<CourseFactsData["fees"]>;
+  heading?: boolean;
+}) {
+  return (
+    <div id="night-golf" className="space-y-3">
+      {heading && <h3 className="paper-h3">Night golf</h3>}
+      <ul className="sq-list max-w-[64ch]">
+        {night.facts.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      {fees && <FeesTable fees={fees} />}
+      <p className="paper-note">
+        Source:{" "}
+        <a href={night.sourceUrl} target="_blank" rel="noopener" className={extLink}>
+          {night.sourceName}
+        </a>
+        , checked {formatChecked(night.checkedOn)}. The city notes that dates
+        and times are subject to change.
+      </p>
+    </div>
+  );
+}
+
 export function CourseFacts({ course }: { course: CourseMeta }) {
   const f = course.facts;
   if (!f) return null;
@@ -143,6 +179,10 @@ export function CourseFacts({ course }: { course: CourseMeta }) {
       )}
 
       {fees && <FeesTable fees={fees} />}
+
+      {f.nightGolf && (
+        <NightGolfFacts night={f.nightGolf} fees={currentNightFees(course)} />
+      )}
 
       {details.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[15px] leading-snug">

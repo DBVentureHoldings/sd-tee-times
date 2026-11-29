@@ -51,7 +51,7 @@ export const ALERT_EXCLUDED_SLUGS: Set<string> = new Set(
 // ---------------------------------------------------------------- weekend
 
 /** YYYY-MM-DD plus n days, done in UTC so DST never shifts the date. */
-function addDays(key: string, n: number): string {
+export function addDays(key: string, n: number): string {
   const [y, m, d] = key.split("-").map(Number);
   const t = new Date(Date.UTC(y, m - 1, d + n));
   return t.toISOString().slice(0, 10);
@@ -68,6 +68,11 @@ export interface TargetWeekend {
   fridayKey: string;
   /** Fri, Sat, Sun keys. */
   dayKeys: string[];
+  /**
+   * The Thursday before that Friday, YYYY-MM-DD: the scheduled send day.
+   * Used for the utm_campaign ("digest-<thursday>"), not for dedupe.
+   */
+  thursdayKey: string;
 }
 
 /**
@@ -79,7 +84,11 @@ export function targetWeekend(now: Date): TargetWeekend {
   const dow = keyWeekday(today);
   const offset = dow === 0 ? -2 : dow === 6 ? -1 : 5 - dow;
   const fridayKey = addDays(today, offset);
-  return { fridayKey, dayKeys: [fridayKey, addDays(fridayKey, 1), addDays(fridayKey, 2)] };
+  return {
+    fridayKey,
+    dayKeys: [fridayKey, addDays(fridayKey, 1), addDays(fridayKey, 2)],
+    thursdayKey: addDays(fridayKey, -1),
+  };
 }
 
 /** "Nov 27 to 29", or "Nov 30 to Dec 1" across a month boundary. */
@@ -166,8 +175,18 @@ const BUCKET_WORD: Record<TimeBucket, string> = {
   evening: "twilight",
 };
 
+/** utm query string every email link carries, so visits show up in Vercel Analytics. */
+export function utmQuery(campaign: string): string {
+  return `utm_source=email&utm_medium=email&utm_campaign=${encodeURIComponent(campaign)}`;
+}
+
+/** A site path ("/", "/this-weekend") with the email utm tags. */
+export function siteUrl(path: string, campaign: string): string {
+  return `${SITE_URL}${path}?${utmQuery(campaign)}`;
+}
+
 export function courseUrl(slug: string, campaign: string): string {
-  return `${SITE_URL}/course/${slug}?utm_source=email&utm_medium=email&utm_campaign=${campaign}`;
+  return siteUrl(`/course/${slug}`, campaign);
 }
 
 function toEmailRow(c: Cand, campaign: string): EmailRow {

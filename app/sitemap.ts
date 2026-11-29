@@ -35,12 +35,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
   }));
 
   // Guide pages. The two price guides are rebuilt once a day from our own
-  // tee-time data; the North County directory and the Torrey Pines guide are
-  // static and change only with a deploy.
+  // tee-time data, the night golf page every two hours; the North County
+  // directory and the Torrey Pines guide are static and change only with a deploy.
   const guides = [
     { path: "north-county-san-diego-golf-courses", changeFrequency: "monthly" as const, priority: 0.8 },
     { path: "cheap-golf-san-diego", changeFrequency: "daily" as const, priority: 0.8 },
     { path: "par-3-golf-san-diego", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "night-golf-san-diego", changeFrequency: "daily" as const, priority: 0.7 },
     { path: "torrey-pines-tee-times", changeFrequency: "monthly" as const, priority: 0.7 },
   ].map((g) => ({
     url: `${SITE_URL}/${g.path}`,

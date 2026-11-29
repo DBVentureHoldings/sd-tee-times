@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  dayKey,
   formatPrice,
   formatTime,
   isPrimeTeeTime,
@@ -9,6 +10,7 @@ import {
 } from "@/lib/format";
 import { getDealInfo, type DealBaselines } from "@/lib/deals";
 import { SHORT_SLUGS, courseAreaLabel, coursePlayerFee } from "@/lib/courses";
+import { teeShareText } from "@/lib/share";
 import type { TeeTimeRow } from "@/lib/supabase-server";
 
 /** "weekend" / "weekday" and morning / midday / twilight, for analytics. */
@@ -54,10 +56,19 @@ export function TeeTimeRowItem({
   row,
   baselines,
   hideCourseName = false,
+  share = false,
 }: {
   row: TeeTimeRow;
   baselines?: DealBaselines;
   hideCourseName?: boolean;
+  /**
+   * Add a small share button to the middle cell. No client JS per row: the
+   * button only carries data-share-* attributes, and one delegated listener
+   * (app/ShareRows.tsx, mounted once by the page) does the sharing. Pages
+   * that set this must render <ShareRows />. Course pages only for now: the
+   * homepage renders ~150 rows and the extra markup is not worth it there.
+   */
+  share?: boolean;
 }) {
   const time = new Date(row.tee_time_at);
   const viable = row.players_avail >= 2;
@@ -104,7 +115,7 @@ export function TeeTimeRowItem({
       <div className="tee-t">
         <b>{clock}</b> <span>{meridiem}</span>
       </div>
-      <div className="tee-c">
+      <div className={share && slug ? "tee-c tee-c-sh" : "tee-c"}>
         {!hideCourseName && (
           // The red first letter is CSS (::first-letter), so the link text
           // stays one plain string for screen readers and crawlers.
@@ -180,6 +191,27 @@ export function TeeTimeRowItem({
             </svg>
             Resident ID Card required
           </p>
+        )}
+        {share && slug && (
+          <button
+            type="button"
+            className="tee-share"
+            aria-label="Share this tee time"
+            title="Share this tee time"
+            data-share={teeShareText({
+              teeTimeAt: row.tee_time_at,
+              courseName: shortName,
+              priceCents: row.price_cents,
+              playersAvail: row.players_avail,
+              residentOnly,
+            })}
+            data-share-course={slug}
+            data-share-day={dayKey(time)}
+          >
+            <svg aria-hidden="true">
+              <use href="#cg-share" />
+            </svg>
+          </button>
         )}
       </div>
       <div className="tee-p">

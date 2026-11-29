@@ -129,6 +129,21 @@ export interface CourseFacts {
   sourceUrl?: string;
   /** YYYY-MM-DD */
   checkedOn?: string;
+  /**
+   * Night golf under lights (Mission Bay). Its own source and check date,
+   * since it is read separately from the booking facts above. Printed on the
+   * course page (CourseFacts) and on /night-golf-san-diego.
+   */
+  nightGolf?: {
+    /** Plain sentences, each read from `sourceUrl`. */
+    facts: string[];
+    /** Same shape as `fees`; dropped after `validThrough`. */
+    fees?: CourseFacts["fees"];
+    sourceName: string;
+    sourceUrl: string;
+    /** YYYY-MM-DD */
+    checkedOn: string;
+  };
 }
 
 // The JSON carries many more fields (scraperConfig, etc.); we only read the
@@ -235,6 +250,19 @@ export function currentFees(
   now: Date = new Date(),
 ): NonNullable<CourseFacts["fees"]> | undefined {
   const fees = c?.facts?.fees;
+  if (!fees) return undefined;
+  if (fees.validThrough && PACIFIC_DATE_FMT.format(now) > fees.validThrough) {
+    return undefined;
+  }
+  return fees;
+}
+
+/** The night-golf rate card, unless its year is over (see currentFees). */
+export function currentNightFees(
+  c: CourseMeta | undefined,
+  now: Date = new Date(),
+): NonNullable<CourseFacts["fees"]> | undefined {
+  const fees = c?.facts?.nightGolf?.fees;
   if (!fees) return undefined;
   if (fees.validThrough && PACIFIC_DATE_FMT.format(now) > fees.validThrough) {
     return undefined;

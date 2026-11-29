@@ -52,7 +52,11 @@ export async function sendResend(o: ResendMessage): Promise<{ id: string }> {
       await sleep((Number.isFinite(ra) && ra > 0 ? ra : 1) * 1000);
       continue;
     }
-    const txt = (await res.text().catch(() => "")).slice(0, 200);
-    throw new Error(`Resend HTTP ${res.status}: ${txt}`);
+    // Log only the status and Resend's error name (e.g. validation_error),
+    // never its message text: that can echo a recipient address into
+    // public Actions logs.
+    const j = (await res.json().catch(() => ({}))) as { name?: unknown };
+    const name = typeof j.name === "string" ? j.name.replace(/[^a-z0-9_]/gi, "").slice(0, 60) : "";
+    throw new Error(`Resend HTTP ${res.status}${name ? ` (${name})` : ""}`);
   }
 }

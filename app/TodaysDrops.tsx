@@ -9,6 +9,7 @@ import {
 } from "@/lib/format";
 import type { TeeTimeRow } from "@/lib/supabase-server";
 import { SITE_URL, SITE_HOST } from "@/lib/site";
+import { courseShareUrl, shareCourseName } from "@/lib/share";
 import { ShareButton } from "./ShareButton";
 import { DayLabel } from "./Freshness";
 
@@ -85,16 +86,17 @@ export function DropCard({ drop }: { drop: Drop }) {
   const dayLabel = formatDayChip(day).toUpperCase();
   const isFoursome = row.players_avail >= 4;
 
-  // Share payload: readable summary + a deep link into the app pre-filtered
-  // to this day + course, so the recipient lands on the relevant view (not
-  // the booking site — the app is what we're spreading).
+  // Share payload: readable summary + a link to the course's static page,
+  // jumping to this day's group, so the recipient lands on the relevant view
+  // (not the booking site: the app is what we're spreading). Not "/?day=…":
+  // filter URLs render on demand (see lib/share.ts).
   const shareText = [
-    `🔥 ${courseName}`,
+    `🔥 ${shareCourseName(courseName)}`,
     `${formatDayChip(day)} · ${formatTime(time)}`,
     `${formatPrice(row.price_cents)} · ${row.players_avail} spot${row.players_avail === 1 ? "" : "s"}`,
-  ].join(" — ");
+  ].join(", ");
   const shareUrl = row.courses?.slug
-    ? `${SITE_URL}/?day=${day}&course=${row.courses.slug}`
+    ? courseShareUrl(row.courses.slug, day, "drop")
     : SITE_URL;
 
   return (

@@ -40,6 +40,7 @@ export const GUIDE_LINKS: Array<{ href: string; label: string }> = [
   },
   { href: "/cheap-golf-san-diego", label: "Cheap golf" },
   { href: "/par-3-golf-san-diego", label: "Par-3 and short courses" },
+  { href: "/night-golf-san-diego", label: "Night golf" },
   { href: "/torrey-pines-tee-times", label: "Torrey Pines booking guide" },
 ];
 
@@ -59,7 +60,7 @@ export function FeedbackLink({
 }) {
   return (
     <a
-      href="mailto:Daniel@globaldronehq.com?subject=SD%20Tee%20Times%20feedback&body=What%20did%20you%20like%20or%20what%20sucks%3F%20%28brutal%20honesty%20welcome%29%0A%0A"
+      href="mailto:sdteetimes@gmail.com?subject=SD%20Tee%20Times%20feedback&body=What%20did%20you%20like%20or%20what%20sucks%3F%20%28brutal%20honesty%20welcome%29%0A%0A"
       className={className}
     >
       {children ?? "Got feedback? Hit me up"}

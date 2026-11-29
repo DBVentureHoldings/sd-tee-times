@@ -2,6 +2,7 @@
 import { track } from "@vercel/analytics";
 
 import { useState } from "react";
+import { shareOrCopy } from "@/lib/share";
 
 /**
  * Share button for a drop card. Mobile (~70% of traffic) gets the native
@@ -27,35 +28,8 @@ export function ShareButton({
     e.preventDefault();
     e.stopPropagation();
     track("Share", { url: url.replace(/^https?:\/\/[^/]+/, "").slice(0, 100) });
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({ title, text, url });
-      } catch {
-        // User dismissed the sheet — nothing to do.
-      }
-      return;
-    }
-    const payload = `${text}\n${url}`;
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(payload);
-      ok = true;
-    } catch {
-      // Clipboard API blocked — legacy path: select a temp textarea and copy.
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = payload;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        ok = document.execCommand("copy");
-        ta.remove();
-      } catch {
-        ok = false;
-      }
-    }
-    if (ok) {
+    const result = await shareOrCopy({ title, text, url });
+    if (result === "copied") {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }

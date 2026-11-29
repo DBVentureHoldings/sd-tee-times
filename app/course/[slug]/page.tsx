@@ -9,6 +9,7 @@ import {
   WINDOW_DAYS,
 } from "@/lib/supabase-server";
 import {
+  dayKey,
   formatDayHeader,
   formatPrice,
   formatPriceRange,
@@ -28,6 +29,8 @@ import { CoursePlaybook } from "@/app/CoursePlaybook";
 import { FarAheadMornings } from "@/app/FarAheadMornings";
 import { TeeColHead, TeeTimeRowItem } from "@/app/TeeTimeRowItem";
 import { TrackView } from "@/app/TrackView";
+import { ShareRows } from "@/app/ShareRows";
+import { dayAnchorId } from "@/lib/share";
 import {
   courseArea,
   courseBookingLink,
@@ -315,6 +318,8 @@ export default async function CoursePage({
   return (
     <div className="space-y-[18px] sm:space-y-[22px]">
       <Freshness generatedAt={Date.now()} staleAfterSec={revalidate} />
+      {/* One listener for every row's share button (no per-row JS). */}
+      <ShareRows />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
@@ -487,7 +492,10 @@ export default async function CoursePage({
       {/* The newest day the course has opened, past the shared 14-day
           window. This is the day with the most choice, so it leads. */}
       {newestRows.length > 0 && (
-        <section className="sheet sheet-pad space-y-3">
+        <section
+          id={dayAnchorId(dayKey(new Date(newestRows[0].tee_time_at)))}
+          className="sheet sheet-pad space-y-3"
+        >
           <h2 className="paper-h2">
             Newest day open: {formatDayHeader(new Date(newestRows[0].tee_time_at))}
           </h2>
@@ -513,6 +521,7 @@ export default async function CoursePage({
                 row={r}
                 baselines={baselines}
                 hideCourseName
+                share
               />
             ))}
           </ul>
@@ -543,6 +552,7 @@ export default async function CoursePage({
           maxDays={4}
           maxRowsPerDay={40}
           hideCourseName
+          share
           liveForSec={revalidate}
           updatedAt={lastScrape}
           sheetQuery={`course=${slug}`}

@@ -1,27 +1,33 @@
-name: Email (manual only)
+name: Email (weekly digest + manual)
 
-# Subscriber emails: the one-time intro and the weekly digest.
+# Subscriber emails: the weekly digest and the one-time intro.
 # See scrapers/send-emails.ts.
 #
-# MANUAL ONLY. There is no schedule, so nothing here can send on its own.
-# The default mode is "preview", which renders the emails for a fake
-# recipient and uploads them as a build artifact. It sends nothing.
+# SCHEDULED: every Thursday at 22:00 UTC (2pm PST / 3pm PDT; GitHub cron can
+# run late) this SENDS the weekly digest to everyone on the list
+# (subscribers + course_alerts, one email per address). Owner approved
+# 11/29/26: "yes, Thursday digest, no tip-jar link in emails".
+#   - A scheduled run is always kind=digest, mode=send, confirm=SEND. It can
+#     never send the intro (the script also refuses intro on a schedule).
+#   - OFF SWITCH: set the repository VARIABLE EMAILS_ENABLED to anything but
+#     "true" and the scheduled run sends nothing (it fails with a message).
+#   - No double sends: email_log has one row per (address, kind, period) and
+#     the digest's period is the Friday of the target weekend, the same for
+#     every run that week, so a late duplicate cron or a manual re-run skips
+#     everyone already mailed. The concurrency group below also serialises runs.
+#   - No donate / tip-jar link in any email: DONATE_URL is deliberately not
+#     passed here, and the script ignores it anyway.
 #
-# A real send needs ALL of: mode=send, confirm=SEND, the repository
-# VARIABLE EMAILS_ENABLED set to "true", and the email_log table
-# (supabase/migrations/0007_email_log.sql) applied.
+# MANUAL (workflow_dispatch) is unchanged: the default mode is "preview",
+# which renders the emails for fake recipients and uploads them as a build
+# artifact, sending nothing. A manual real send needs mode=send, confirm=SEND
+# and EMAILS_ENABLED=true.
 #
-# To add the weekly digest later, add this under `on:`
-#   schedule:
-#     - cron: "0 22 * * 4"   # Thu 22:00 UTC = 2pm PST / 3pm PDT. GitHub cron can run late.
-# Scheduled runs get no inputs, so KIND/MODE/CONFIRM below would be empty and
-# the script would fall back to a digest PREVIEW. For the schedule, set them
-# from `github.event_name == 'schedule'`, e.g.
-#   MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
-#   CONFIRM: ${{ github.event_name == 'schedule' && 'SEND' || inputs.confirm }}
-# and keep EMAILS_ENABLED as the off switch.
+# GitHub turns off schedules on public repos after 60 days without a commit.
 
 on:
+  schedule:
+    - cron: "0 22 * * 4"   # Thu 22:00 UTC
   workflow_dispatch:
     inputs:
       kind:
@@ -58,13 +64,13 @@ jobs:
       ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
       EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
       EMAIL_REPLY_TO: ${{ secrets.EMAIL_REPLY_TO }}
-      DONATE_URL: ${{ vars.DONATE_URL }}
       EMAIL_POSTAL_ADDRESS: ${{ vars.EMAIL_POSTAL_ADDRESS }}
       EMAILS_ENABLED: ${{ vars.EMAILS_ENABLED }}
       # Inputs go through env, never interpolated into the shell line.
-      KIND: ${{ inputs.kind }}
-      MODE: ${{ inputs.mode }}
-      CONFIRM: ${{ inputs.confirm }}
+      # A scheduled run has no inputs: it is always the digest, really sent.
+      KIND: ${{ github.event_name == 'schedule' && 'digest' || inputs.kind }}
+      MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
+      CONFIRM: ${{ github.event_name == 'schedule' && 'SEND' || inputs.confirm }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -73,7 +79,7 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npx tsx scrapers/send-emails.ts --kind="${KIND:-digest}" --mode="${MODE:-preview}" --confirm="$CONFIRM" --out=email-preview
-      - if: ${{ (inputs.mode || 'preview') == 'preview' }}
+      - if: ${{ github.event_name != 'schedule' && (inputs.mode || 'preview') == 'preview' }}
         uses: actions/upload-artifact@v4
         with:
           name: email-preview

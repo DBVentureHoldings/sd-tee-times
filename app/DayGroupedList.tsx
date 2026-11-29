@@ -5,6 +5,7 @@ import type { DealBaselines } from "@/lib/deals";
 import type { TeeTimeRow } from "@/lib/supabase-server";
 import { TeeColHead, TeeTimeRowItem } from "./TeeTimeRowItem";
 import { StaleNotice, UpdatedAgo } from "./Freshness";
+import { dayAnchorId } from "@/lib/share";
 
 /**
  * Day-grouped tee-time list shared by the course pages and the programmatic
@@ -33,6 +34,7 @@ export function DayGroupedList({
   maxRowsPerDay = 60,
   stretch = 5,
   hideCourseName = false,
+  share = false,
   liveForSec,
   updatedAt,
   sheetQuery = "",
@@ -46,6 +48,8 @@ export function DayGroupedList({
   stretch?: number;
   /** Single-course pages: don't repeat the course name on every row. */
   hideCourseName?: boolean;
+  /** Per-row share buttons (the page must render <ShareRows />). */
+  share?: boolean;
   /** How long this render stays cached: the page's `revalidate`. */
   liveForSec: number;
   /** When the data was last scraped (fetchLastScrapeAt). */
@@ -99,7 +103,8 @@ export function DayGroupedList({
         const clipped = all.length - dayRows.length;
         const dayHref = `/?day=${d}${sheetQuery ? `&${sheetQuery}` : ""}`;
         return (
-          <div key={d} className="tee-day">
+          // The id is the share-link anchor ("#d-2026-11-30", lib/share.ts).
+          <div key={d} id={dayAnchorId(d)} className="tee-day">
             <div className="day-hd">
               <h2>{formatDayHeader(new Date(dayRows[0].tee_time_at))}</h2>
             </div>
@@ -114,6 +119,7 @@ export function DayGroupedList({
                   row={r}
                   baselines={baselines}
                   hideCourseName={hideCourseName}
+                  share={share}
                 />
               ))}
             </ul>

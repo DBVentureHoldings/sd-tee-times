@@ -446,7 +446,29 @@
       ],
       "sourceName": "City of San Diego golf pages",
       "sourceUrl": "https://www.sandiego.gov/park-and-recreation/golf/mbgolf",
-      "checkedOn": "2026-11-10"
+      "checkedOn": "2026-11-10",
+      "nightGolf": {
+        "facts": [
+          "The city says Night Golf returned on Sunday, November 1, 2026, seven days a week.",
+          "Tee times run from 7:00 AM through 7:30 PM.",
+          "During the late fall and winter months, the last 18-hole tee time is at 1:40 PM. Evening rounds continue on the front nine, which is fully lit.",
+          "The course lights stay on until 9:15 PM.",
+          "The practice range is open until 9:30 PM, with range balls available until 8:30 PM."
+        ],
+        "fees": {
+          "caption": "2026 standard nine-hole green fees; the city lists no separate night rate (rates effective Jan. 1, 2026)",
+          "columns": ["Nine holes", "City resident (City Golf ID card)", "Non-resident"],
+          "rows": [
+            ["Weekday (Mon to Fri)", "$17.50", "$24"],
+            ["Weekend (Sat, Sun and holidays)", "$24", "$31"]
+          ],
+          "note": "Booking 8 to 90 days ahead adds a $10 advance reservation fee per player.",
+          "validThrough": "2026-12-31"
+        },
+        "sourceName": "City of San Diego, Mission Bay Golf Course page",
+        "sourceUrl": "https://www.sandiego.gov/park-and-recreation/golf/mbgolf",
+        "checkedOn": "2026-11-29"
+      }
     }
   },
   {

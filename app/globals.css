@@ -21,6 +21,7 @@
      <svg><use href="#cg-cloud" /></svg>   green cloud (deal price)
      <svg><use href="#cg-rosette" /></svg> blue prize rosette
      <svg><use href="#cg-id" /></svg>      ID card glyph (uses currentColor)
+     <svg><use href="#cg-share" /></svg>   share glyph, arrow out of a tray (currentColor)
 
    Surfaces
      .cork          cork-board fill (on <body>; also for sticky bars)
@@ -61,6 +62,11 @@
      .tee-pab       "Price at booking" (resident-only rows; never a figure)
      .tee-book      the green Book button (44px tall)
      .tee-ros       rosette size inside a row
+     .tee-share     small share button at the right of the middle cell
+                    (44px tap target); put .tee-c-sh on the .tee-c so the
+                    text clears it. Wired by app/ShareRows.tsx.
+     .share-toast   "Link copied" note, fixed at the bottom of the screen
+                    (inside .share-toast-wrap, the role=status region)
 
    Text blocks on paper (course pages; reusable on any reading page)
      .sheet-pad     standard inner padding for a .sheet of prose; add
@@ -526,6 +532,62 @@ body:has([data-wide]) .site-col {
   background: var(--paper);
   color: var(--green);
   border: 1.5px solid var(--green);
+}
+
+/* Share button in a row's middle cell (course pages). Secondary to Book:
+   a small outlined glyph, but a full 44px tap target. */
+.tee-c.tee-c-sh {
+  padding-right: 50px;
+}
+.tee-share {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  color: var(--green);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.tee-share > svg {
+  box-sizing: content-box;
+  width: 14px;
+  height: 16px;
+  padding: 7px 8px;
+  border: 1.5px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+}
+.tee-share:hover > svg {
+  border-color: var(--green);
+}
+.tee-share:focus-visible {
+  outline: 2px solid var(--score);
+  outline-offset: -2px;
+}
+.share-toast-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 20px;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.share-toast {
+  padding: 9px 16px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 3px 3px 0 0 #000;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.2;
 }
 
 /* ---- marks and tags ---- */
