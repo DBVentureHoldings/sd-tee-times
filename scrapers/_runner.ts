@@ -95,7 +95,15 @@ async function main() {
       continue;
     }
 
-    const runId = await startScrapeRun(dbCourseId);
+    let runId: string;
+    try {
+      runId = await startScrapeRun(dbCourseId);
+    } catch (err) {
+      // A database blip here used to crash the whole run. Skip this course.
+      console.error(`✗ ${course.slug}: failed to start scrape run:`, err instanceof Error ? err.message : err);
+      failures++;
+      continue;
+    }
     const t0 = Date.now();
     try {
       const keep: KeepRange[] = [];

@@ -60,7 +60,14 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        # Retries: the apt/download mirrors occasionally fail for one run.
+        run: |
+          for i in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            echo "playwright install failed (attempt $i), retrying in 20s"
+            sleep 20
+          done
+          exit 1
 
       - name: Run scrapers
         run: npx tsx scrapers/_runner.ts

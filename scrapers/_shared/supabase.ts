@@ -4,6 +4,26 @@ import { dedupeTeeTimes } from "./dedupe.js";
 
 let client: SupabaseClient | null = null;
 
+/**
+ * fetch with retries for network-level failures only (connection reset,
+ * DNS blip, socket timeout). A single dropped connection to Supabase used to
+ * crash the whole scrape run. HTTP error responses are returned as-is (no
+ * retry), so real errors still surface.
+ */
+async function fetchWithRetry(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const delays = [1000, 3000, 8000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetch(input, init);
+    } catch (err) {
+      if (attempt >= delays.length || init?.signal?.aborted) throw err;
+      const why = err instanceof Error ? (err.cause instanceof Error ? err.cause.message : err.message) : String(err);
+      console.warn(`supabase fetch failed (${why}); retry ${attempt + 1}/${delays.length}`);
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
+}
+
 export function supabaseAdmin(): SupabaseClient {
   if (client) return client;
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -13,7 +33,10 @@ export function supabaseAdmin(): SupabaseClient {
       "Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY — set them in .env or the GH Actions secrets.",
     );
   }
-  client = createClient(url, key, { auth: { persistSession: false } });
+  client = createClient(url, key, {
+    auth: { persistSession: false },
+    global: { fetch: fetchWithRetry },
+  });
   return client;
 }
 
