@@ -3,38 +3,60 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 /**
- * Wrapper around the horizontally-scrollable day chip row. On every render
- * after a navigation, scrolls the chip with `data-selected="true"` into view
- * (centered).
+ * A horizontal `.strip` that keeps its selected item (the child with
+ * `data-selected="true"`) centred: the day tiles and the area tabs.
  *
- * Why: the chips render in chronological order starting from the first day
- * that has tee times (usually "Tomorrow"). If the user is on a date several
- * chips in (e.g. Sat May 23) and taps a region tab, the page re-renders with
- * scrollLeft = 0 — putting the selected chip off-screen to the right. The
- * URL and content are correct, but the user sees "Tomorrow" as the leftmost
- * chip and incorrectly assumes the day was reset.
+ * Why: the strips render from the left. If the user is on a day several
+ * tiles in (e.g. Sat May 23) or on an area tab past the screen edge and taps
+ * something, the page re-renders with the selection off-screen to the
+ * right, and the user assumes it was reset.
+ *
+ * Only the strip's own scrollLeft is set. It used to call
+ * scrollIntoView({ block: "nearest" }), which also scrolled the WINDOW to
+ * bring the strip (below the fold) into view: the homepage jumped ~330px
+ * down on load, and again on every render. This runs only when `selectedKey`
+ * changes and never moves the page.
  */
-export function DayPickerScroll({ children }: { children: ReactNode }) {
+export function StripScroll({
+  selectedKey,
+  className = "strip",
+  children,
+}: {
+  /** Changes whenever the selection (or the set of items) changes. */
+  selectedKey: string;
+  className?: string;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!ref.current) return;
-    const sel = ref.current.querySelector<HTMLElement>(
-      '[data-selected="true"]',
-    );
+    const strip = ref.current;
+    if (!strip) return;
+    const sel = strip.querySelector<HTMLElement>('[data-selected="true"]');
     if (!sel) return;
-    // `inline: "center"` keeps the selected day in the middle of the visible
-    // window so the user can see neighboring days on both sides.
-    sel.scrollIntoView({
-      inline: "center",
-      block: "nearest",
-      behavior: "auto",
-    });
-  });
+    const max = strip.scrollWidth - strip.clientWidth;
+    if (max <= 0) return;
+    const s = strip.getBoundingClientRect();
+    const e = sel.getBoundingClientRect();
+    const target =
+      strip.scrollLeft + (e.left - s.left) - (strip.clientWidth - e.width) / 2;
+    strip.scrollLeft = Math.max(0, Math.min(max, Math.round(target)));
+  }, [selectedKey]);
 
   return (
-    <div ref={ref} className="strip">
+    <div ref={ref} className={className}>
       {children}
     </div>
   );
+}
+
+/** The day-tile strip (kept under its old name for the homepage). */
+export function DayPickerScroll({
+  selectedKey,
+  children,
+}: {
+  selectedKey: string;
+  children: ReactNode;
+}) {
+  return <StripScroll selectedKey={selectedKey}>{children}</StripScroll>;
 }

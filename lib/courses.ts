@@ -1,4 +1,5 @@
 import coursesJson from "@/scrapers/courses.json";
+import { cleanCourseName } from "./format";
 
 /**
  * Single source of truth for course metadata used by the UI.
@@ -32,9 +33,12 @@ export interface CourseMeta {
   active?: boolean;
   /**
    * Official full course name ("Torrey Pines South Course"), set only where
-   * `name` is abbreviated. `name` itself must not change: the scrapers upsert
-   * it into the database and it labels every tee-sheet row. Page titles,
-   * headings and link text use courseDisplayName() instead.
+   * `name` is abbreviated. `name` is only written to the database when a
+   * course row is first created (getOrCreateCourse never updates it), so
+   * rows can still carry an older label: the database kept the em-dash forms
+   * ("Admiral Baker — North") after courses.json dropped them. Anything shown
+   * goes through cleanCourseName (lib/format.ts). Page titles, headings and
+   * link text use courseDisplayName() instead.
    */
   seoName?: string;
   /** The other course at the same facility; listed first among siblings. */
@@ -229,7 +233,7 @@ export function coursePlayerFee(
 
 /** Name for titles, headings and link text: the official name when we have one. */
 export function courseDisplayName(c: CourseMeta): string {
-  return c.seoName ?? c.name;
+  return cleanCourseName(c.seoName ?? c.name);
 }
 
 const PACIFIC_DATE_FMT = new Intl.DateTimeFormat("en-CA", {

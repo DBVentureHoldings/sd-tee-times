@@ -26,13 +26,13 @@ import { Freshness } from "@/app/Freshness";
 export const revalidate = 7200;
 
 export const metadata: Metadata = {
-  title: "Twilight Golf in San Diego — Evening Tee Times & Rates",
+  title: "Twilight Golf in San Diego: Evening Tee Times & Rates",
   // No "live": this page is cached for hours (see `revalidate`).
   description:
     `Open twilight tee times (after 3pm) at ${courseCounts().sanDiego} golf courses in San Diego County, with the prices we last saw.`,
   alternates: { canonical: `${SITE_URL}/twilight` },
   openGraph: {
-    title: "Twilight Golf in San Diego — Evening Tee Times & Rates",
+    title: "Twilight Golf in San Diego: Evening Tee Times & Rates",
     description:
       "Open after-3pm tee times across San Diego County, with the prices we last saw.",
     url: `${SITE_URL}/twilight`,

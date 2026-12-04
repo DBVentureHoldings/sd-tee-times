@@ -3,7 +3,13 @@ import { dayKey, formatDayHeader, formatStamp } from "@/lib/format";
 import { capRowsForWindow } from "@/lib/row-cap";
 import type { DealBaselines } from "@/lib/deals";
 import type { TeeTimeRow } from "@/lib/supabase-server";
-import { TeeColHead, TeeTimeRowItem } from "./TeeTimeRowItem";
+import {
+  DayNote,
+  TeeColHead,
+  TeeTimeRowItem,
+  dayCommonNotes,
+  listSpansAreas,
+} from "./TeeTimeRowItem";
 import { StaleNotice, UpdatedAgo } from "./Freshness";
 import { dayAnchorId } from "@/lib/share";
 
@@ -34,6 +40,7 @@ export function DayGroupedList({
   maxRowsPerDay = 60,
   stretch = 5,
   hideCourseName = false,
+  showArea,
   share = false,
   liveForSec,
   updatedAt,
@@ -48,6 +55,12 @@ export function DayGroupedList({
   stretch?: number;
   /** Single-course pages: don't repeat the course name on every row. */
   hideCourseName?: boolean;
+  /**
+   * Area tag on each row. Defaults to whether `rows` (the whole list, every
+   * day) spans more than one area, so region pages show none and mixed
+   * pages show it on every row of every day.
+   */
+  showArea?: boolean;
   /** Per-row share buttons (the page must render <ShareRows />). */
   share?: boolean;
   /** How long this render stays cached: the page's `revalidate`. */
@@ -77,6 +90,7 @@ export function DayGroupedList({
     .slice(maxDays)
     .reduce((n, d) => n + (byDay.get(d)?.length ?? 0), 0);
   const now = Date.now();
+  const areaTags = !hideCourseName && (showArea ?? listSpansAreas(rows));
   const sheetHref = sheetQuery ? `/?${sheetQuery}` : "/";
   // Filter URLs render on demand: never prefetched, and nofollow so crawlers
   // don't walk from 44 cached pages into the one expensive route.
@@ -101,12 +115,15 @@ export function DayGroupedList({
           now,
         });
         const clipped = all.length - dayRows.length;
+        // A note every row of the day shares is said once, under the date.
+        const notes = dayCommonNotes(dayRows);
         const dayHref = `/?day=${d}${sheetQuery ? `&${sheetQuery}` : ""}`;
         return (
           // The id is the share-link anchor ("#d-2026-11-30", lib/share.ts).
           <div key={d} id={dayAnchorId(d)} className="tee-day">
             <div className="day-hd">
               <h2>{formatDayHeader(new Date(dayRows[0].tee_time_at))}</h2>
+              <DayNote text={notes.text} />
             </div>
             <TeeColHead middle={hideCourseName ? "Open spots" : "Course"} />
             <ul
@@ -119,7 +136,9 @@ export function DayGroupedList({
                   row={r}
                   baselines={baselines}
                   hideCourseName={hideCourseName}
+                  showArea={areaTags}
                   share={share}
+                  omit={notes.omit}
                 />
               ))}
             </ul>
@@ -151,8 +170,9 @@ export function DayGroupedList({
       })}
       {restDays > 0 && (
         <p className="white-box mx-[3px] mt-4 px-3 py-3 text-[15px] font-medium leading-normal">
-          Plus <strong>{restCount} more times</strong> across the next{" "}
-          {restDays} {restDays === 1 ? "day" : "days"} — see{" "}
+          Plus <strong>{restCount} more {restCount === 1 ? "time" : "times"}</strong>{" "}
+          {restDays === 1 ? "on one more day" : `across ${restDays} more days`}.
+          See{" "}
           <Link
             href={sheetHref}
             prefetch={false}
@@ -174,13 +194,25 @@ export function DayGroupedList({
  * what the pages' "as of the last refresh" copy refers to, so the empty
  * states render it too. Nothing when the scrape time is unknown.
  */
-export function UpdatedStamp({ at }: { at: Date | null }) {
+export function UpdatedStamp({
+  at,
+  prefix = "Updated",
+}: {
+  at: Date | null;
+  /**
+   * "Tee sheet updated" where "Updated" would overclaim: the stamp is the
+   * newest scrape of ANY course, so on a course with nothing to show it
+   * must not read as if that course had just been read successfully.
+   */
+  prefix?: string;
+}) {
   if (!at) return null;
   return (
     <p className="upd">
       <UpdatedAgo
         iso={at.toISOString()}
-        initial={`Updated ${formatStamp(at)} PT`}
+        initial={`${prefix} ${formatStamp(at)} PT`}
+        prefix={prefix}
       />
     </p>
   );

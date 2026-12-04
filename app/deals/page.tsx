@@ -28,13 +28,13 @@ import { AlertCaptureForm } from "@/app/AlertCaptureForm";
 export const revalidate = 7200;
 
 export const metadata: Metadata = {
-  title: "San Diego Golf Deals — Tee Times Below the Usual Price",
+  title: "San Diego Golf Deals: Tee Times Below the Usual Price",
   // No "live": this page is cached for hours (see `revalidate`).
   description:
     "San Diego County tee times priced below what each course usually charges at that time of day, from our last check.",
   alternates: { canonical: `${SITE_URL}/deals` },
   openGraph: {
-    title: "San Diego Golf Deals — Tee Times Below the Usual Price",
+    title: "San Diego Golf Deals: Tee Times Below the Usual Price",
     description:
       "San Diego County tee times priced below each course's usual rate.",
     url: `${SITE_URL}/deals`,
@@ -89,8 +89,8 @@ export default async function DealsPage() {
         </h1>
         <p className="paper-p">
           Tee times priced <strong>below what that course usually
-          charges for the same time of day</strong> — not just cheap twilight
-          slots, actual discounts against each course&apos;s own baseline.
+          charges for the same time of day</strong>, not just cheap twilight
+          slots: actual discounts against each course&apos;s own baseline.
           At the last refresh there {dealRows.length === 1 ? "was" : "were"}{" "}
           <strong>
             {dealRows.length} {dealRows.length === 1 ? "deal" : "deals"}
@@ -141,8 +141,8 @@ export default async function DealsPage() {
             No standout deals at the last refresh
           </p>
           <p className="mx-auto mt-1 max-w-[52ch] text-sm text-neutral-700">
-            Deals appear when a course prices a slot well below its usual rate
-            — check back soon, or browse the full tee sheet.
+            Deals appear when a course prices a slot well below its usual
+            rate. Check back soon, or browse the full tee sheet.
           </p>
           <div className="mt-3">
             <UpdatedStamp at={lastScrape} />

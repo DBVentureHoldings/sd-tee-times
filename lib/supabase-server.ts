@@ -260,6 +260,43 @@ export async function fetchCourseTeeTimes(
   return rows;
 }
 
+/**
+ * The next few open times at a handful of courses, soonest first, in ONE
+ * small request (no paging, `limit` rows at most). For the "Open now
+ * nearby" block on a course page with nothing open. Resident-only times are
+ * left out: most readers cannot book them. A failed read returns nothing
+ * (the block is simply left out) rather than failing the page.
+ */
+export async function fetchNextTeeTimesAt(
+  slugs: string[],
+  limit = 150,
+): Promise<TeeTimeRow[]> {
+  if (slugs.length === 0) return [];
+  try {
+    const now = new Date();
+    const { data, error } = await supabaseServer()
+      .from("tee_times")
+      .select(
+        "tee_time_at, players_avail, players_min, price_cents, booking_url, holes, resident_only, courses!inner(slug, name)",
+      )
+      .in("courses.slug", slugs)
+      .eq("resident_only", false)
+      .gt("tee_time_at", now.toISOString())
+      .lt("tee_time_at", pacificDayStart(WINDOW_DAYS, now).toISOString())
+      .order("tee_time_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(limit);
+    if (error) throw error;
+    return (data ?? []) as unknown as TeeTimeRow[];
+  } catch (err) {
+    console.error(
+      "nearby tee times unavailable:",
+      err instanceof Error ? err.message : err,
+    );
+    return [];
+  }
+}
+
 let lastScrapeCache: { at: number; value: Date | null } | null = null;
 let lastScrapePromise: Promise<Date | null> | null = null;
 

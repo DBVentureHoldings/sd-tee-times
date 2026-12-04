@@ -3,6 +3,7 @@ import { Bebas_Neue, Inter, Merienda, Texturina } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { TrackClicks } from "./TrackClicks";
+import { BookToast } from "./BookToast";
 import Link from "next/link";
 import "./globals.css";
 import { DONATE_URL, SITE_URL } from "@/lib/site";
@@ -60,7 +61,7 @@ export const metadata: Metadata = {
   // inherits this block: every other page sets its own openGraph, which
   // replaces this one whole, with its own url.
   openGraph: {
-    title: "SD Tee Times — San Diego's open tee sheet",
+    title: "SD Tee Times: San Diego's open tee sheet",
     description: SITE_DESCRIPTION,
     url: SITE_URL,
     siteName: "SD Tee Times",
@@ -93,7 +94,7 @@ export default function RootLayout({
       <body className="cork min-h-screen font-sans text-ink antialiased">
         {/* One-time SVG sprite for the cork-and-paper design: reference with
             <svg><use href="#cg-cloud" /></svg> (also #cg-rosette, #cg-id,
-            #cg-share). */}
+            #cg-share, #cg-out). */}
         <svg
           aria-hidden="true"
           focusable="false"
@@ -152,6 +153,16 @@ export default function RootLayout({
                 strokeLinejoin="round"
               />
             </symbol>
+            <symbol id="cg-out" viewBox="0 0 12 12">
+              <path
+                d="M5 2H2.5A1.5 1.5 0 0 0 1 3.5v6A1.5 1.5 0 0 0 2.5 11h6A1.5 1.5 0 0 0 10 9.5V7M7 1h4v4M11 1 5.5 6.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </symbol>
           </defs>
         </svg>
         {/* Slim brand bar — kept compact so the tee times lead. Feedback link
@@ -191,6 +202,8 @@ export default function RootLayout({
         <PrimeAlertBar />
         <Analytics />
         <TrackClicks />
+        {/* "Look for this time" notice after any Book tap ([data-book]). */}
+        <BookToast />
         <SpeedInsights />
       </body>
     </html>

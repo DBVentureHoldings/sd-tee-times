@@ -230,9 +230,24 @@ const NAME_SUFFIX_RE =
   /\s+(golf club|golf course|golf resort|country club|municipal gc|golf|gc)$/i;
 
 export function shortCourseName(name: string): string {
-  const trimmed = name.replace(NAME_SUFFIX_RE, "").trim();
+  const clean = cleanCourseName(name);
+  const trimmed = clean.replace(NAME_SUFFIX_RE, "").trim();
   // Guard against over-shortening to almost nothing.
-  return trimmed.length >= 3 ? trimmed : name;
+  return trimmed.length >= 3 ? trimmed : clean;
+}
+
+/**
+ * Display form of a course name, with no em-dash. The database's
+ * courses.name still holds the old dashed labels ("Admiral Baker — North",
+ * "Singing Hills — Willow Glen (Sycuan)"): getOrCreateCourse never updates
+ * a name once the row exists. User-facing copy never carries an em-dash, so
+ * the dash becomes a plain space ("Admiral Baker North"), the same form the
+ * official names (seoName) and the share text already use. Apply it
+ * wherever a course name is shown; shortCourseName and courseDisplayName
+ * already do.
+ */
+export function cleanCourseName(name: string): string {
+  return name.replace(/\s*[\u2014\u2013]\s*/g, " ").replace(/\s{2,}/g, " ").trim();
 }
 
 /** Time-of-day buckets for the filter pills. */
@@ -299,7 +314,7 @@ export function formatStamp(d: Date): string {
 }
 
 export function formatPrice(cents: number | null | undefined): string {
-  if (cents == null) return "—";
+  if (cents == null) return "Not listed";
   const dollars = cents / 100;
   // $100+: whole dollars. Under $100: keep real cents when present —
   // $25.50 must not display as $26 (that's a wrong price).

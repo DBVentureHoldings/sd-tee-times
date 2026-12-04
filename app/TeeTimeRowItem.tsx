@@ -10,8 +10,15 @@ import {
 } from "@/lib/format";
 import { getDealInfo, type DealBaselines } from "@/lib/deals";
 import { SHORT_SLUGS, courseAreaLabel, coursePlayerFee } from "@/lib/courses";
-import { teeShareText } from "@/lib/share";
+import { bookingUrlIsGeneric, teeShareText, teeTimeParts } from "@/lib/share";
 import type { TeeTimeRow } from "@/lib/supabase-server";
+import {
+  dayCommonNotes,
+  listSpansAreas,
+  type HoistedNotes,
+} from "@/lib/row-notes";
+
+export { dayCommonNotes, listSpansAreas };
 
 /** "weekend" / "weekday" and morning / midday / twilight, for analytics. */
 function bookWhen(iso: string): { day: string; time: string } {
@@ -22,6 +29,12 @@ function bookWhen(iso: string): { day: string; time: string } {
     day: wd === 0 || wd === 6 ? "weekend" : "weekday",
     time: b === "evening" ? "twilight" : b,
   };
+}
+
+/** The heading line for a day's shared notes (see dayCommonNotes). */
+export function DayNote({ text }: { text: string | null }) {
+  if (!text) return null;
+  return <p className="day-note">{text}</p>;
 }
 
 /**
@@ -57,10 +70,21 @@ export function TeeTimeRowItem({
   baselines,
   hideCourseName = false,
   share = false,
+  showArea = !hideCourseName,
+  omit = {},
 }: {
   row: TeeTimeRow;
   baselines?: DealBaselines;
   hideCourseName?: boolean;
+  /**
+   * Area tag ("North County") as the first item of the meta line. On by
+   * default for multi-course lists; never on single-course pages. Lists
+   * decide it once for all their rows with listSpansAreas, so a region page
+   * or a single-area filter shows none and a mixed list shows it on every row.
+   */
+  showArea?: boolean;
+  /** Notes the day heading already states (dayCommonNotes). */
+  omit?: HoistedNotes;
   /**
    * Add a small share button to the middle cell. No client JS per row: the
    * button only carries data-share-* attributes, and one delegated listener
@@ -101,6 +125,14 @@ export function TeeTimeRowItem({
   const [clock, meridiem] = timeLabel.split(/\s+/);
   const price = formatPrice(row.price_cents);
   const when = bookWhen(row.tee_time_at);
+  const area = courseAreaLabel(row.courses?.slug);
+  // What the Book notice (app/BookToast.tsx) reads back after the click.
+  const parts = teeTimeParts({
+    teeTimeAt: row.tee_time_at,
+    priceCents: row.price_cents,
+    playersAvail: row.players_avail,
+    residentOnly,
+  });
 
   return (
     <li
@@ -132,6 +164,9 @@ export function TeeTimeRowItem({
           </div>
         )}
         <div className="tee-meta">
+          {showArea && area !== "Other" && (
+            <span className="tee-area">{area}</span>
+          )}
           {viable ? (
             <span className="tabular-nums">
               {row.players_avail}{" "}
@@ -143,16 +178,13 @@ export function TeeTimeRowItem({
               {row.players_avail === 1 ? "spot" : "spots"}
             </span>
           )}
-          {viable && (
-            <span className="pill-2" title="Two or more spots together">
-              2+
-            </span>
+          {row.holes === 9 && !omit.holes9 && (
+            <span className="tag tag-green">9 holes</span>
           )}
-          {row.holes === 9 && <span className="tag tag-green">9 holes</span>}
-          {row.players_min > 1 && (
+          {row.players_min > 1 && !omit.minPlayers && (
             <span
               className="tag tag-red"
-              title={`This course requires at least ${row.players_min} players to book this slot — solo bookings are blocked.`}
+              title={`This course requires at least ${row.players_min} players to book this slot. Solo bookings are blocked.`}
             >
               min {row.players_min}
             </span>
@@ -160,7 +192,7 @@ export function TeeTimeRowItem({
           {deal.isDeal && (
             <span
               className="mark-hl"
-              title={`Usually ${formatPrice(deal.usualCents)} at this time of day — ${deal.percentOff}% off`}
+              title={`Usually ${formatPrice(deal.usualCents)} at this time of day: ${deal.percentOff}% off`}
             >
               {deal.percentOff}% off
             </span>
@@ -179,12 +211,12 @@ export function TeeTimeRowItem({
             </>
           )}
         </div>
-        {playerFee && (
+        {playerFee && !omit.fee && (
           <p className="tee-fee">
             +${playerFee.amount}/player {playerFee.label}
           </p>
         )}
-        {residentOnly && (
+        {residentOnly && !omit.resident && (
           <p className="tee-resid">
             <svg aria-hidden="true">
               <use href="#cg-id" />
@@ -247,16 +279,27 @@ export function TeeTimeRowItem({
           data-track2="Book time"
           data-track2-day={when.day}
           data-track2-time={when.time}
+          data-book-course={shortName}
+          data-book-when={parts.when}
+          data-book-price={parts.price}
+          data-book-spots={parts.spots}
+          data-book-resident={residentOnly || undefined}
+          data-book-pick={bookingUrlIsGeneric(row.booking_url) || undefined}
+          data-book-slug={slug}
+          data-book-day={dayKey(time)}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={
             hideCourseName
-              ? `Book ${timeLabel}`
-              : `Book ${shortName} at ${timeLabel}`
+              ? `Book ${timeLabel}, opens the course's booking site in a new tab`
+              : `Book ${shortName} at ${timeLabel}, opens the course's booking site in a new tab`
           }
           className="tee-book"
         >
           Book
+          <svg aria-hidden="true">
+            <use href="#cg-out" />
+          </svg>
         </a>
       </div>
     </li>

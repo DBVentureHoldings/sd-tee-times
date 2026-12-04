@@ -1,4 +1,5 @@
 import {
+  cleanCourseName,
   courseAccent,
   dayKey,
   formatDayChip,
@@ -9,7 +10,12 @@ import {
 } from "@/lib/format";
 import type { TeeTimeRow } from "@/lib/supabase-server";
 import { SITE_URL, SITE_HOST } from "@/lib/site";
-import { courseShareUrl, shareCourseName } from "@/lib/share";
+import {
+  bookingUrlIsGeneric,
+  courseShareUrl,
+  shareCourseName,
+  teeTimeParts,
+} from "@/lib/share";
 import { ShareButton } from "./ShareButton";
 import { DayLabel } from "./Freshness";
 
@@ -81,10 +87,18 @@ export function DropCard({ drop }: { drop: Drop }) {
   const { row } = drop;
   const time = new Date(row.tee_time_at);
   const accent = courseAccent(row.courses?.slug);
-  const courseName = row.courses?.name ?? "Tee time";
+  const courseName = cleanCourseName(row.courses?.name ?? "Tee time");
   const day = dayKey(time);
   const dayLabel = formatDayChip(day).toUpperCase();
   const isFoursome = row.players_avail >= 4;
+  const spots = `${row.players_avail} ${row.players_avail === 1 ? "spot" : "spots"}`;
+  // What the Book notice (app/BookToast.tsx) reads back after the click.
+  // Drops never include resident-only times (HomeView).
+  const parts = teeTimeParts({
+    teeTimeAt: row.tee_time_at,
+    priceCents: row.price_cents,
+    playersAvail: row.players_avail,
+  });
 
   // Share payload: readable summary + a link to the course's static page,
   // jumping to this day's group, so the recipient lands on the relevant view
@@ -113,6 +127,14 @@ export function DropCard({ drop }: { drop: Drop }) {
         data-track2="Book time"
         data-track2-day={bookWhen(row.tee_time_at).day}
         data-track2-time={bookWhen(row.tee_time_at).time}
+        data-book
+        data-book-course={shareCourseName(courseName)}
+        data-book-when={parts.when}
+        data-book-price={parts.price}
+        data-book-spots={parts.spots}
+        data-book-pick={bookingUrlIsGeneric(row.booking_url) || undefined}
+        data-book-slug={row.courses?.slug}
+        data-book-day={day}
         target="_blank"
         rel="noopener noreferrer"
         className="paper relative flex h-full w-full flex-col overflow-hidden border-2 border-black text-black shadow-[4px_4px_0_0_#000] transition-transform active:translate-y-0.5"
@@ -176,7 +198,21 @@ export function DropCard({ drop }: { drop: Drop }) {
             </span>
           )}
           <span className="ml-auto text-[13px] font-medium uppercase leading-none tracking-[0.14em] text-[#3d4149]">
-            {isFoursome ? "4 spots" : `${row.players_avail} spots`}
+            {isFoursome ? "4 spots" : spots}
+          </span>
+        </div>
+
+        {/* The card is the booking link; this says so. Not a separate link,
+            so the card stays one tap target next to its share button. */}
+        <div className="flex justify-end">
+          <span className="tee-book">
+            Book
+            <svg aria-hidden="true">
+              <use href="#cg-out" />
+            </svg>
+          </span>
+          <span className="sr-only">
+            , opens the course&apos;s booking site in a new tab
           </span>
         </div>
       </div>

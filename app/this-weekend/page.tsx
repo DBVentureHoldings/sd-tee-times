@@ -130,7 +130,7 @@ export default async function ThisWeekendPage() {
             Weekend&apos;s booked solid
           </p>
           <p className="mx-auto mt-1 max-w-[52ch] text-sm text-neutral-700">
-            Cancellations reappear all week — check back, or browse weekday
+            Cancellations reappear all week. Check back, or browse weekday
             times on the full sheet.
           </p>
           <div className="mt-3">

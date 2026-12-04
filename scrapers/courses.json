@@ -2,7 +2,7 @@
   {
     "_note": "Class map (from page 19347 SCHEDULES): 3181=Non Resident 0-90d, 3201=Resident 8-90d (price includes the city's advance-booking premium, e.g. $163), 1135=Resident 0-7d (usually sold out — the Torrey scramble), 14483/14533=Resident Back 9 weekend classes (REMOVED from bookingClasses Nov 2026: back-nine play is suspended and both answered 401 on every run; add them back here if it returns). residentClasses (3201, 1135; South: 3195, 888) are the classes only a resident account can book: their slots are tagged resident-only and stored with NO price (the figure the API returns inside them is a visitor twilight rate, not the resident rate), and when the same slot is also in the open class the open row wins, in either class order. dropAfterSunset: the resident classes list times past sunset. maxPriceCents raised 15000→45000: the old $150 cap was censoring 100% of real inventory once the 8-90d resident price passed $150; 45000 is only a junk-rate sanity ceiling now.",
     "slug": "torrey-pines-north",
-    "name": "Torrey Pines — North",
+    "name": "Torrey Pines North",
     "seoName": "Torrey Pines North Course",
     "city": "La Jolla",
     "region": "muni",
@@ -136,7 +136,7 @@
   {
     "_note": "Class map: 3088=Non Resident 0-90d, 3195=Resident 8-90d (includes advance premium, e.g. $258), 888=Resident 0-7d (usually sold out). Non-res first so resident prices win dedupe. Cap raised 15000→45000 (same reason as North — the $150 cap was filtering out all real inventory).",
     "slug": "torrey-pines-south",
-    "name": "Torrey Pines — South",
+    "name": "Torrey Pines South",
     "seoName": "Torrey Pines South Course",
     "city": "La Jolla",
     "region": "muni",
@@ -356,7 +356,7 @@
   {
     "_note": "Balboa's 9-hole course — separate foreUp teesheet (1490, from page 19348's SCHEDULES). Class 929 is the one that returns 9-hole slots (51735 comes back empty for this schedule). Verified: 19 slots @ $32 on a day+3 probe. 929 only covers days 0-7; 51736 (ADV TEE TIMES 8-90 DAYS on this teesheet) covers day 8 on, added Nov 2026.",
     "slug": "balboa-park-9",
-    "name": "Balboa Park — 9 Hole",
+    "name": "Balboa Park 9 Hole",
     "seoName": "Balboa Park Golf Course (9-Hole Course)",
     "city": "San Diego",
     "region": "muni",
@@ -781,7 +781,7 @@
   {
     "_note": "Singing Hills at Sycuan (El Cajon, Dehesa Valley) — 54-hole resort, East County. Native booking is EZLinks (Cloudflare-blocked); GolfNow facility 3532 is the scrapable path, same pattern as Native Oaks. Willow Glen = the championship 18.",
     "slug": "singing-hills-willow-glen",
-    "name": "Singing Hills — Willow Glen (Sycuan)",
+    "name": "Singing Hills Willow Glen (Sycuan)",
     "seoName": "Singing Hills Willow Glen Golf Course",
     "city": "El Cajon",
     "region": "ec",
@@ -807,7 +807,7 @@
   {
     "_note": "Singing Hills at Sycuan — Oak Glen, the second full 18 (gentler, flatter terrain). GolfNow facility 3533.",
     "slug": "singing-hills-oak-glen",
-    "name": "Singing Hills — Oak Glen (Sycuan)",
+    "name": "Singing Hills Oak Glen (Sycuan)",
     "seoName": "Singing Hills Oak Glen Golf Course",
     "city": "El Cajon",
     "region": "ec",
@@ -951,7 +951,7 @@
   },
   {
     "slug": "admiral-baker-north",
-    "name": "Admiral Baker — North",
+    "name": "Admiral Baker North",
     "seoName": "Admiral Baker Golf Course North",
     "city": "San Diego",
     "region": "muni",
@@ -987,7 +987,7 @@
   },
   {
     "slug": "admiral-baker-south",
-    "name": "Admiral Baker — South",
+    "name": "Admiral Baker South",
     "seoName": "Admiral Baker Golf Course South",
     "city": "San Diego",
     "region": "muni",
@@ -1295,7 +1295,7 @@
   {
     "_note": "[INACTIVE: jcgpub3 CPS tenant serves a stronger Cloudflare challenge that stealth cannot clear from datacenter IPs (persistent \"Just a moment...\"). The 4 jcgpub29 CPS courses work; jcgpub3 needs a residential proxy.]",
     "slug": "welk-fountains",
-    "name": "The Welk — Fountains",
+    "name": "The Welk Fountains",
     "city": "Escondido",
     "region": "nc",
     "hidden": true,
@@ -1315,7 +1315,7 @@
   {
     "_note": "[INACTIVE: jcgpub3 CPS tenant serves a stronger Cloudflare challenge that stealth cannot clear from datacenter IPs (persistent \"Just a moment...\"). The 4 jcgpub29 CPS courses work; jcgpub3 needs a residential proxy.]",
     "slug": "welk-oaks",
-    "name": "The Welk — Oaks",
+    "name": "The Welk Oaks",
     "city": "Escondido",
     "region": "nc",
     "hidden": true,

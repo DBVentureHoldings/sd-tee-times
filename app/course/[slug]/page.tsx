@@ -5,6 +5,7 @@ import {
   fetchCourseTeeTimes,
   fetchFarTeeTimes,
   fetchLastScrapeAt,
+  fetchNextTeeTimesAt,
   pacificDayStart,
   WINDOW_DAYS,
 } from "@/lib/supabase-server";
@@ -27,12 +28,18 @@ import { CourseAlertForm } from "@/app/CourseAlertForm";
 import { CourseFacts } from "@/app/CourseFacts";
 import { CoursePlaybook } from "@/app/CoursePlaybook";
 import { FarAheadMornings } from "@/app/FarAheadMornings";
-import { TeeColHead, TeeTimeRowItem } from "@/app/TeeTimeRowItem";
+import {
+  DayNote,
+  TeeColHead,
+  TeeTimeRowItem,
+  dayCommonNotes,
+} from "@/app/TeeTimeRowItem";
 import { TrackView } from "@/app/TrackView";
 import { ShareRows } from "@/app/ShareRows";
 import { dayAnchorId } from "@/lib/share";
 import {
   courseArea,
+  courseAreaLabel,
   courseBookingLink,
   courseDisplayName,
   courseKindPhrase,
@@ -46,6 +53,39 @@ import {
   type CourseMeta,
 } from "@/lib/courses";
 import { SITE_URL } from "@/lib/site";
+import type { TeeTimeRow } from "@/lib/supabase-server";
+
+/** Rows in "Open now nearby", and how many of them one course may fill. */
+const NEARBY_MAX = 5;
+const NEARBY_PER_COURSE = 2;
+
+/**
+ * Pick the "Open now nearby" rows from the siblings' next times (soonest
+ * first): the paired course (same facility) first, then the rest of the
+ * area, at most NEARBY_PER_COURSE per course so the block shows a spread.
+ * Returned soonest first, for day grouping.
+ */
+function pickNearby(rows: TeeTimeRow[], pairSlug: string | undefined): TeeTimeRow[] {
+  const perCourse = new Map<string, number>();
+  const picked: TeeTimeRow[] = [];
+  const seen = new Set<string>();
+  const take = (r: TeeTimeRow) => {
+    const slug = r.courses?.slug ?? "";
+    // The paired course's rows can arrive from both requests.
+    const id = `${slug}|${r.tee_time_at}|${r.holes}`;
+    if (seen.has(id)) return;
+    const n = perCourse.get(slug) ?? 0;
+    if (n >= NEARBY_PER_COURSE || picked.length >= NEARBY_MAX) return;
+    seen.add(id);
+    perCourse.set(slug, n + 1);
+    picked.push(r);
+  };
+  if (pairSlug) rows.filter((r) => r.courses?.slug === pairSlug).forEach(take);
+  rows.filter((r) => r.courses?.slug !== pairSlug).forEach(take);
+  return picked.sort(
+    (a, b) => new Date(a.tee_time_at).getTime() - new Date(b.tee_time_at).getTime(),
+  );
+}
 
 /**
  * "in Poway, North County San Diego" / "in San Diego" — city-first location
@@ -173,13 +213,20 @@ export default async function CoursePage({
   // Most courses show 14 days. A course scraped one day further (Coronado
   // opens its newest day 14 days out) shows that day here, and only here.
   const windowDays = courseWindowDays(course);
-  const [rows, lastScrape, farRows] = await Promise.all([
+  // Local-only check of the "nothing open" state (every public course has
+  // times today): SDTT_SIMULATE_EMPTY_COURSE=<slug> on a dev server renders
+  // that course as if its read came back empty. Never in production.
+  const simulateEmpty =
+    process.env.NODE_ENV !== "production" &&
+    process.env.SDTT_SIMULATE_EMPTY_COURSE === slug;
+  const [fetchedRows, lastScrape, farRows] = await Promise.all([
     fetchCourseTeeTimes(slug, windowDays),
     fetchLastScrapeAt(),
     // Far-ahead mornings, from their own small table, for the one or two
     // courses that have a far-ahead scrape. No request at all for the rest.
     course.farAhead ? fetchFarTeeTimes(slug) : Promise.resolve([]),
   ]);
+  const rows = simulateEmpty ? [] : fetchedRows;
 
   // Rows past the shared 14-day window: the newest day(s) the course has
   // opened. They get their own block, and stay out of the day list below,
@@ -195,6 +242,7 @@ export default async function CoursePage({
       ? rows.filter((r) => new Date(r.tee_time_at).getTime() < newestFrom)
       : rows;
   const NEWEST_MAX_ROWS = 40;
+  const newestNotes = dayCommonNotes(newestRows.slice(0, NEWEST_MAX_ROWS));
 
   // Official full name where we have one ("Torrey Pines South Course");
   // `course.name` is the short tee-sheet label and stays out of page copy.
@@ -227,6 +275,24 @@ export default async function CoursePage({
     ),
   ];
   const areaHeading = areaGroup?.heading ?? "San Diego";
+
+  // Nothing open here: the next few times at the paired course and the rest
+  // of the area, made only for these pages. The area request is the 150
+  // soonest rows, which a busy course can fill on its own, so the paired
+  // course (same facility) gets its own 2-row request and is never crowded
+  // out of the block.
+  const nearbyRows =
+    openCount === 0
+      ? await Promise.all([
+          pair ? fetchNextTeeTimesAt([pair.slug], NEARBY_PER_COURSE) : [],
+          fetchNextTeeTimesAt(siblings.map((c) => c.slug)),
+        ]).then(([pairRows, areaRows]) =>
+          pickNearby([...pairRows, ...areaRows], pair?.slug),
+        )
+      : [];
+  // Name the paired course in the intro only when it has a row there.
+  const nearbyHasPair =
+    pair != null && nearbyRows.some((r) => r.courses?.slug === pair.slug);
 
   const regionPage = regionPageSlug(course.region);
   const bookingLink = courseBookingLink(course);
@@ -308,7 +374,7 @@ export default async function CoursePage({
         <dt>{feeHoles && priceRange ? `${feeHoles}-hole fees` : "Green fees"}</dt>
         {/* Open times but no fee figure (the booking site lists none, as on
             Admiral Baker's Navy WebTrac): point to the booking page. */}
-        <dd>{priceRange ?? (openCount > 0 ? "At booking" : "—")}</dd>
+        <dd>{priceRange ?? (openCount > 0 ? "At booking" : "Not listed")}</dd>
       </div>
       <div className="tile">
         <dt>Location</dt>
@@ -350,6 +416,58 @@ export default async function CoursePage({
         <h1 className="paper-h1">
           {n} Tee Times
         </h1>
+        {openCount === 0 && (
+          // Nothing to list: say so plainly and lead with the ways to book.
+          <div className="mt-3 space-y-3">
+            {/* Zero rows means either nothing is open or we could not read
+                the course's booking page (a failing scraper loses its rows as
+                the times pass); the page cannot tell which, so it says both. */}
+            <p className="paper-p">
+              <strong>No open tee times to show for {n}.</strong> Nothing was
+              open at our last check, or we couldn&apos;t read their booking
+              site.
+            </p>
+            <a
+              href={bookingLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              // Its own event: "Book" is a tap on a specific tee time (rows
+              // and drop cards, which also fire "Book time").
+              data-track="Course site"
+              data-track-course={slug}
+              data-track-area={courseAreaLabel(slug)}
+              aria-label={`Book on ${n}'s site, opens in a new tab`}
+              className="brand-btn w-full gap-2"
+            >
+              Book on {n}&apos;s site
+              <svg aria-hidden="true" className="h-[13px] w-[13px] flex-none">
+                <use href="#cg-out" />
+              </svg>
+            </a>
+            {(course.facts?.phone || course.facts?.officialUrl) && (
+              <p className="flex flex-wrap gap-x-5 text-[15px]">
+                {course.facts?.phone && (
+                  <a
+                    href={`tel:${course.facts.phone.replace(/\D/g, "")}`}
+                    className="paper-link inline-flex min-h-[44px] items-center"
+                  >
+                    Call {course.facts.phone}
+                  </a>
+                )}
+                {course.facts?.officialUrl && (
+                  <a
+                    href={course.facts.officialUrl}
+                    target="_blank"
+                    rel="noopener"
+                    className="paper-link inline-flex min-h-[44px] items-center"
+                  >
+                    Official course page
+                  </a>
+                )}
+              </p>
+            )}
+          </div>
+        )}
         {openCount > 0 && (
           <p className="paper-p mt-2.5">
             Open tee times for {n}
@@ -381,39 +499,52 @@ export default async function CoursePage({
       {openCount > 0 && <div className="mt-4">{statTiles}</div>}
       </div>
 
-      {/* With nothing open (the usual state at Torrey Pines and Admiral
-          Baker), the booking rules lead and the empty state follows them.
-          With times open the facts sit below the list instead, so the tee
-          times still come first. */}
-      {openCount === 0 && (
-        <>
-          <CourseFacts course={course} />
-          {/* Zero rows means either nothing is open or we could not read
-              the course's booking page; the page cannot tell which, so it
-              says so and always offers the way to book. */}
-          <div className="sheet sheet-pad space-y-4">
-          <p className="paper-p">
-            We have no open tee times to show for {n}. Either nothing was
-            open when we last checked, or we could not read the course&apos;s
-            booking page. Check the booking page for what is open now
-            {siblings.length > 0
-              ? `, or browse other ${areaHeading} courses below.`
-              : "."}
-          </p>
-          <div>
-            <a
-              href={bookingLink}
-              target="_blank"
-              rel="noopener"
-              className="brand-btn"
-            >
-              Go to the course booking page
-            </a>
+      {/* Nothing open here: the next times at the paired course and the
+          rest of the area, then the booking rules. With times open the facts
+          sit below the list instead, so the tee times still come first. */}
+      {openCount === 0 && nearbyRows.length > 0 && (
+        <section className="sheet tee-sheet">
+          <i className="pin" aria-hidden="true" />
+          <i className="pin pin-r" aria-hidden="true" />
+          <div className="day-hd">
+            <h2>Open now nearby</h2>
+            <p className="day-note">
+              The next times at{" "}
+              {nearbyHasPair && pair
+                ? `${courseDisplayName(pair)} and other `
+                : ""}
+              {areaHeading} courses.
+            </p>
           </div>
-          {statTiles}
-          </div>
-        </>
+          {Array.from(
+            nearbyRows.reduce((m, r) => {
+              const k = dayKey(new Date(r.tee_time_at));
+              m.set(k, [...(m.get(k) ?? []), r]);
+              return m;
+            }, new Map<string, TeeTimeRow[]>()),
+          ).map(([d, dayRows]) => (
+            <div key={d} className="tee-day">
+              <div className="day-hd">
+                <h3>{formatDayHeader(new Date(dayRows[0].tee_time_at))}</h3>
+              </div>
+              <TeeColHead />
+              <ul data-tee-group className="tee-list data-[tee-empty]:hidden">
+                {dayRows.map((r) => (
+                  <TeeTimeRowItem
+                    key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
+                    row={r}
+                    // The intro names the area; a tag on some rows and not
+                    // others ("Other" courses get none) read as two kinds.
+                    showArea={false}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+          <UpdatedStamp at={lastScrape} prefix="Tee sheet updated" />
+        </section>
       )}
+      {openCount === 0 && <CourseFacts course={course} />}
 
       {/* Price guide — unique per-course data (bucket medians, weekday vs
           weekend) computed from live rows. Only renders stats with enough
@@ -489,7 +620,7 @@ export default async function CoursePage({
 
       {/* Course-specific alert signup — highest-intent ask for a visitor who
           arrived searching for this exact course. */}
-      <CourseAlertForm courseName={n} courseSlug={slug} />
+      {openCount > 0 && <CourseAlertForm courseName={n} courseSlug={slug} />}
 
       {/* The newest day the course has opened, past the shared 14-day
           window. This is the day with the most choice, so it leads. */}
@@ -511,6 +642,7 @@ export default async function CoursePage({
             {formatTime(new Date(newestRows[0].tee_time_at))}. As of the
             Updated line under the list below.
           </p>
+          <DayNote text={newestNotes.text} />
           <div className="-mx-1 sm:mx-0">
           <TeeColHead middle="Open spots" />
           <ul
@@ -524,6 +656,7 @@ export default async function CoursePage({
                 baselines={baselines}
                 hideCourseName
                 share
+                omit={newestNotes.omit}
               />
             ))}
           </ul>
@@ -562,9 +695,9 @@ export default async function CoursePage({
       ) : (
         <>
           <TrackView event="No times" data={{ course: slug }} />
-          {lastScrape && (
+          {lastScrape && nearbyRows.length === 0 && (
             <div className="sheet sheet-flat">
-              <UpdatedStamp at={lastScrape} />
+              <UpdatedStamp at={lastScrape} prefix="Tee sheet updated" />
             </div>
           )}
         </>

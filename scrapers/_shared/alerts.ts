@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import { supabaseAdmin } from "./supabase.js";
+import { cleanCourseName } from "../../lib/format.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const COURSES_PATH = join(__dirname, "..", "courses.json");
@@ -126,8 +127,11 @@ function fmtSlot(row: MatchingRow): string {
     hour12: true,
   }).format(d);
   const price =
-    row.price_cents != null ? `$${Math.round(row.price_cents / 100)}` : "—";
-  const course = row.courses?.name ?? "Unknown";
+    row.price_cents != null
+      ? `$${Math.round(row.price_cents / 100)}`
+      : "price at booking";
+  // DB names still carry an em-dash ("Admiral Baker — North").
+  const course = cleanCourseName(row.courses?.name ?? "Unknown");
   const holes = row.holes === 9 ? " (9-hole)" : "";
   return `${dateStr} · ${timeStr} · ${course}${holes} · ${price} · ${row.players_avail} spot${row.players_avail === 1 ? "" : "s"}`;
 }
@@ -151,8 +155,8 @@ function buildHtml(rows: MatchingRow[], appUrl: string): string {
       const price =
         r.price_cents != null
           ? `$${Math.round(r.price_cents / 100)}`
-          : "—";
-      const course = r.courses?.name ?? "Unknown";
+          : "Price at booking";
+      const course = cleanCourseName(r.courses?.name ?? "Unknown");
       const holesTag = r.holes === 9 ? " <span style=\"font-size:11px;color:#666\">9-hole</span>" : "";
       return `<tr>
         <td style="padding:8px 12px;border-bottom:1px solid #eee">

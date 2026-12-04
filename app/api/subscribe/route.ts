@@ -74,7 +74,7 @@ export async function POST(req: Request): Promise<Response> {
     !error || error.code === "23505"; // 23505 = already on the list = fine
   if (!primaryOk) {
     return Response.json(
-      { ok: false, error: "Couldn't sign you up — try again." },
+      { ok: false, error: "Couldn't sign you up. Try again." },
       { status: 500 },
     );
   }

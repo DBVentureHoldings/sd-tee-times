@@ -81,14 +81,23 @@ export function Freshness({
  * cached HTML is frozen at render, so the server sends an absolute stamp
  * (`initial`) and the browser swaps in the live relative one after mount.
  */
-export function UpdatedAgo({ iso, initial }: { iso: string; initial: string }) {
+export function UpdatedAgo({
+  iso,
+  initial,
+  prefix = "Updated",
+}: {
+  iso: string;
+  initial: string;
+  /** Leading word(s): "Updated", or "Tee sheet updated" (see UpdatedStamp). */
+  prefix?: string;
+}) {
   const [text, setText] = useState(initial);
   useEffect(() => {
-    const tick = () => setText(`Updated ${relativeMinutes(new Date(iso))}`);
+    const tick = () => setText(`${prefix} ${relativeMinutes(new Date(iso))}`);
     tick();
     const id = setInterval(tick, 60_000);
     return () => clearInterval(id);
-  }, [iso]);
+  }, [iso, prefix]);
   return <>{text}</>;
 }
 

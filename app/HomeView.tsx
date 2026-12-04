@@ -6,6 +6,7 @@ import {
   type TeeTimeRow,
 } from "@/lib/supabase-server";
 import {
+  cleanCourseName,
   dayKey,
   dayKeyChargesBookingFee,
   formatDayChip,
@@ -15,11 +16,17 @@ import {
   type TimeBucket,
 } from "@/lib/format";
 import { CoursePicker, type CourseGroup } from "./CoursePicker";
-import { DayPickerScroll } from "./DayPickerScroll";
+import { DayPickerScroll, StripScroll } from "./DayPickerScroll";
 import { TodaysDrops, DropCard, type Drop } from "./TodaysDrops";
 import { AlertCaptureForm } from "./AlertCaptureForm";
 import { SecondaryFilters } from "./SecondaryFilters";
-import { TeeColHead, TeeTimeRowItem } from "./TeeTimeRowItem";
+import {
+  DayNote,
+  TeeColHead,
+  TeeTimeRowItem,
+  dayCommonNotes,
+  listSpansAreas,
+} from "./TeeTimeRowItem";
 import { DayLabel, Freshness, UpdatedAgo, StaleNotice } from "./Freshness";
 import { fetchSDForecast, type DayWeather } from "@/lib/weather";
 import { buildDealBaselines, getDealInfo } from "@/lib/deals";
@@ -165,7 +172,7 @@ export function isDefaultFilters(f: HomeFilters): boolean {
 }
 
 // The homepage's single <h1> (visually hidden; the tee sheet leads).
-const HOME_H1 = "San Diego Tee Times — Every Open Golf Tee Time in One Place";
+const HOME_H1 = "San Diego Tee Times: Every Open Golf Tee Time in One Place";
 
 /**
  * The tee sheet itself, shared by two routes:
@@ -306,8 +313,10 @@ export async function HomeView({
   const courseStats = new Map<string, { name: string; count: number }>();
   for (const r of rows) {
     const slug = r.courses?.slug;
-    const name = r.courses?.name;
-    if (!slug || !name) continue;
+    const rawName = r.courses?.name;
+    if (!slug || !rawName) continue;
+    // DB names still carry an em-dash ("Admiral Baker — North").
+    const name = cleanCourseName(rawName);
     const cur = courseStats.get(slug);
     if (cur) cur.count++;
     else courseStats.set(slug, { name, count: 1 });
@@ -474,6 +483,12 @@ export async function HomeView({
       })
     : dayRows;
   const clippedCount = dayRows.length - shownRows.length;
+  // A note every listed row shares is said once above the list.
+  const listNotes = dayCommonNotes(shownRows);
+  // Area tag: decided over everything this view + course filter holds (all
+  // days), so a single-area tab or a course filter shows none and the "all"
+  // view shows it on every row even on a day that happens to be one area.
+  const showAreaTags = listSpansAreas(visibleRows);
 
   // Query string we want to keep alive across navigations (day + view + time).
   // When a course chip is tapped it gets appended as `&course=…`; when a tab
@@ -694,6 +709,11 @@ export async function HomeView({
           </div>
         ) : dayRows.length > 0 ? (
           <>
+            {listNotes.text && (
+              <div className="list-note">
+                <DayNote text={listNotes.text} />
+              </div>
+            )}
             <TeeColHead />
             <ul data-tee-group className="tee-list peer data-[tee-empty]:hidden">
               {shownRows.map((r) => (
@@ -701,6 +721,8 @@ export async function HomeView({
                   key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
                   row={r}
                   baselines={dealBaselines}
+                  showArea={showAreaTags}
+                  omit={listNotes.omit}
                 />
               ))}
             </ul>
@@ -715,14 +737,14 @@ export async function HomeView({
             </p>
             <p className="mt-1 text-sm text-soft">
               This day has {allDayRows.length} other{" "}
-              {allDayRows.length === 1 ? "time" : "times"} — try a different
+              {allDayRows.length === 1 ? "time" : "times"}. Try a different
               time of day above.
             </p>
           </div>
         )}
         {/* Revealed by Freshness once every row above has teed off. */}
         <p className="hidden border-b-2 border-ink p-6 text-center text-sm text-soft peer-data-[tee-empty]:block">
-          Those times have passed — pick a later day above.
+          Those times have passed. Pick a later day above.
         </p>
         {clippedCount > 0 && (
           <div className="space-y-2 px-3 pt-4 text-center">
@@ -865,10 +887,9 @@ function ViewTabs({
   return (
     // Horizontally scrollable so all 6 region tabs fit on narrow phones
     // without overflowing the page (same pattern as the day chip row).
-    <div
-      className={
-        "strip " + (dimmed ? "opacity-60" : "")
-      }
+    <StripScroll
+      selectedKey={`${view}:${dimmed}`}
+      className={"strip " + (dimmed ? "opacity-60" : "")}
     >
       {tabs.map((t) => {
         const active = view === t.key && !dimmed;
@@ -884,6 +905,7 @@ function ViewTabs({
             prefetch={false}
             rel={relFor(href)}
             scroll={false}
+            data-selected={active || undefined}
             className={
               "chip transition-transform " +
               (active ? "chip-on" : "hover:-translate-y-0.5")
@@ -894,7 +916,7 @@ function ViewTabs({
           </Link>
         );
       })}
-    </div>
+    </StripScroll>
   );
 }
 
@@ -921,7 +943,9 @@ function DayPicker({
   if (timeFilter !== "all") extraParts.push(`time=${timeFilter}`);
   const extraParams = extraParts.length ? `&${extraParts.join("&")}` : "";
   return (
-    <DayPickerScroll>
+    <DayPickerScroll
+      selectedKey={`${selected}:${view}:${course ?? ""}:${days.length}`}
+    >
       {days.map((d) => {
           const rowsForDay = byDay.get(d) ?? [];
           const viable = rowsForDay.filter((r) => r.players_avail >= 2).length;

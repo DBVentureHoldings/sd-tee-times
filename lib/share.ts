@@ -1,5 +1,5 @@
 import { SITE_URL } from "./site";
-import { formatPrice, formatStamp } from "./format";
+import { cleanCourseName, formatPrice, formatStamp } from "./format";
 
 /**
  * Share links and share text. Every link points at a STATIC page:
@@ -25,7 +25,7 @@ export function dayAnchorId(day: string): string {
 export function courseShareUrl(
   slug: string,
   day: string | null,
-  campaign: "tee-row" | "drop",
+  campaign: "tee-row" | "drop" | "book-toast",
 ): string {
   const q = `utm_source=share&utm_medium=groupchat&utm_campaign=${campaign}`;
   return `${SITE_URL}/course/${slug}?${q}${day ? `#${dayAnchorId(day)}` : ""}`;
@@ -48,23 +48,65 @@ export function teeShareText(opts: {
   playersAvail: number;
   residentOnly?: boolean;
 }): string {
-  const when = formatStamp(new Date(opts.teeTimeAt));
-  const price = opts.residentOnly
-    ? "price at booking (Resident ID Card required)"
-    : opts.priceCents != null
-      ? formatPrice(opts.priceCents)
-      : "price at booking";
-  const spots = `${opts.playersAvail} ${opts.playersAvail === 1 ? "spot" : "spots"}`;
-  return `${when} at ${shareCourseName(opts.courseName)}, ${price}, ${spots}. In?`;
+  const p = teeTimeParts(opts);
+  return teeShareTextFromParts({
+    when: p.when,
+    courseName: opts.courseName,
+    price: opts.residentOnly ? `${p.price} (Resident ID Card required)` : p.price,
+    spots: p.spots,
+  });
 }
 
 /**
- * Course names in courses.json use an em-dash for the variant
+ * The pieces of a tee time as the share text and the Book notice print
+ * them: absolute "Fri, Dec 4, 1:20 PM", "$36" or "price at booking"
+ * (resident-only rows never get a figure), "4 spots".
+ */
+export function teeTimeParts(opts: {
+  teeTimeAt: string;
+  priceCents: number | null;
+  playersAvail: number;
+  residentOnly?: boolean;
+}): { when: string; price: string; spots: string } {
+  return {
+    when: formatStamp(new Date(opts.teeTimeAt)),
+    price:
+      !opts.residentOnly && opts.priceCents != null
+        ? formatPrice(opts.priceCents)
+        : "price at booking",
+    spots: `${opts.playersAvail} ${opts.playersAvail === 1 ? "spot" : "spots"}`,
+  };
+}
+
+/** teeShareText from already formatted parts (the Book notice's share button). */
+export function teeShareTextFromParts(p: {
+  when: string;
+  courseName: string;
+  price: string;
+  spots: string;
+}): string {
+  return `${p.when} at ${shareCourseName(p.courseName)}, ${p.price}, ${p.spots}. In?`;
+}
+
+/**
+ * Course names in the database still use an em-dash for the variant
  * ("Torrey Pines — South"). Shared text is user-facing copy, which never
- * carries an em-dash, so "Torrey Pines — South" becomes "Torrey Pines South".
+ * carries an em-dash, so "Torrey Pines — South" becomes "Torrey Pines South"
+ * (lib/format.ts cleanCourseName, the one display helper).
  */
 export function shareCourseName(name: string): string {
-  return name.replace(/\s*[\u2014\u2013]\s*/g, " ").trim();
+  return cleanCourseName(name);
+}
+
+/**
+ * True when a Book link lands on the course's booking search page rather
+ * than on the time itself or its date: no tee-time id and no date in the
+ * URL (foreUp "#/teetimes", the CPS search page, WebTrac's search, the
+ * Total-e page, Chronogolf's club page). The Book notice then adds "Pick the
+ * date, then the time."
+ */
+export function bookingUrlIsGeneric(url: string): boolean {
+  return !/tee-?time\/-?\d|[?&]date|datetype=|\/slots\?/i.test(url);
 }
 
 export type ShareResult = "shared" | "copied" | "dismissed" | "failed";

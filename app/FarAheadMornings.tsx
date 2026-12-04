@@ -110,8 +110,8 @@ export function FarAheadMornings({
         </h2>
         <p className="paper-p">
           Before-noon 18-hole times at {courseName} beyond the next two
-          weeks: <strong>{total.toLocaleString("en-US")} times</strong> on{" "}
-          <strong>{days.length} dates</strong>, as we counted them on the
+          weeks: <strong>{total.toLocaleString("en-US")} {total === 1 ? "time" : "times"}</strong> on{" "}
+          <strong>{days.length} {days.length === 1 ? "date" : "dates"}</strong>, as we counted them on the
           course booking page. Checked {formatStamp(checkedAt)} PT. This list
           is refreshed a few times a day, not live, so a time can be gone by
           the time you look.
