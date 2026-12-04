@@ -3,7 +3,7 @@ name: Email (weekly digest + manual)
 # Subscriber emails: the weekly digest and the one-time intro.
 # See scrapers/send-emails.ts.
 #
-# SCHEDULED: every Thursday at 22:00 UTC (2pm PST / 3pm PDT; GitHub cron can
+# SCHEDULED: Thursdays, tried at 9:17 AM, 11:47 AM and 2:17 PM PST (GitHub cron can
 # run late) this SENDS the weekly digest to everyone on the list
 # (subscribers + course_alerts, one email per address). Owner approved
 # 11/29/26: "yes, Thursday digest, no tip-jar link in emails".
@@ -27,7 +27,13 @@ name: Email (weekly digest + manual)
 
 on:
   schedule:
-    - cron: "0 22 * * 4"   # Thu 22:00 UTC
+    # Three tries on Thursday, off the top of the hour. GitHub can start a
+    # scheduled run many hours late (the first digest, due Thu 22:00 UTC,
+    # started Fri 10:51 UTC). The per-week email_log dedupe means only the
+    # first run that starts sends; the later ones find everyone already mailed.
+    - cron: "17 17 * * 4"   # Thu 17:17 UTC = 9:17 AM PST
+    - cron: "47 19 * * 4"   # Thu 19:47 UTC = 11:47 AM PST
+    - cron: "17 22 * * 4"   # Thu 22:17 UTC = 2:17 PM PST
   workflow_dispatch:
     inputs:
       kind:
