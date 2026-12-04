@@ -59,7 +59,7 @@
      .tee-price     red Merienda price; add .tee-price-sm for long prices
      .tee-cloud     wrapper that draws the green cloud round a deal price:
                     <span class="tee-price tee-cloud"><svg><use href="#cg-cloud"/></svg><em>$59</em></span>
-     .tee-pab       "Price at booking" (resident-only rows; never a figure)
+     .tee-pab       "Price at booking" (resident-only or unpriced rows)
      .tee-book      the green Book button (44px tall)
      .tee-ros       rosette size inside a row
      .tee-share     small share button at the right of the middle cell

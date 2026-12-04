@@ -1,5 +1,5 @@
 import type { Scraper, ScrapedTeeTime, ScrapeContext } from "./_types.js";
-import { newContext } from "./_shared/browser.js";
+import { newPlainContext } from "./_shared/browser.js";
 import type { BrowserContext } from "playwright";
 
 /**
@@ -26,7 +26,10 @@ import type { BrowserContext } from "playwright";
 let warmedContext: BrowserContext | null = null;
 async function getWarmedContext(seedUrl: string): Promise<BrowserContext> {
   if (warmedContext) return warmedContext;
-  const c = await newContext();
+  // Plain context: automation is NOT hidden from the Navy site (polite-scraping
+  // rule). If the site starts refusing an honest headless browser, the run
+  // should fail rather than work around it.
+  const c = await newPlainContext();
   const p = await c.newPage();
   await p.goto(seedUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
   await p.waitForTimeout(2500);
@@ -120,6 +123,12 @@ export const webTracScraper: Scraper = {
         );
       }
       const html = await res.text();
+      // Fail loudly instead of "succeeding" with 0 times when the page has
+      // rows we can't read (this hid a layout change for weeks in late 2026).
+      const problem = teeSheetProblem(html, cfg.courseNameFilter);
+      if (problem) {
+        throw new Error(`WebTrac ${ctx.course.slug} day ${i}: ${problem}`);
+      }
       results.push(...parseTeeSheet(html, cfg.courseNameFilter, ctx.course.bookingUrl));
     }
     return results;
@@ -132,32 +141,14 @@ export const webTracScraper: Scraper = {
  *   <td>5:15 pm</td><td>05/17/2026</td><td>18 (Front)</td>
  *   <td>Admiral Baker North</td><td>4</td><td>...availability buttons...</td>
  */
-function parseTeeSheet(
+export function parseTeeSheet(
   html: string,
   courseFilter: string | undefined,
   bookingUrl: string,
 ): ScrapedTeeTime[] {
   const out: ScrapedTeeTime[] = [];
-  // Each <tr> in the result table:
-  //   cells[0] = status / action ("Unavailable" or "Book Now" / "Available")
-  //   cells[1] = time     ("7:39 am")
-  //   cells[2] = date     ("05/17/2026")
-  //   cells[3] = holes    ("18 (Front)")
-  //   cells[4] = course   ("Admiral Baker North")
-  //   cells[5+]= per-slot availability (when bookable)
-  const trMatches = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) ?? [];
-  for (const tr of trMatches) {
-    const cells = (tr.match(/<td[^>]*>([\s\S]*?)<\/td>/gi) ?? []).map((c) =>
-      c
-        .replace(/<[^>]+>/g, " ")
-        .replace(/&nbsp;/g, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
-    );
-    if (cells.length < 5) continue;
+  for (const cells of teeSheetRows(html)) {
     const [status, time, date, holesText, course] = cells;
-    if (!/^\d{1,2}:\d{2}\s*(am|pm)/i.test(time)) continue;
-    if (!/^\d{2}\/\d{2}\/\d{4}/.test(date)) continue;
     if (courseFilter && !course.toLowerCase().includes(courseFilter.toLowerCase())) {
       continue;
     }
@@ -167,11 +158,18 @@ function parseTeeSheet(
     if (/unavailable|reserved|closed|sold.?out/i.test(status)) continue;
 
     // Count remaining open spots by tallying "Available" tokens in the rest
-    // of the row's text. WebTrac shows one button per spot — "Available" for
-    // open, "Filled" / "Reserved" for taken.
+    // of the row's text. WebTrac shows one button per spot: "Available" for
+    // open, "Filled" / "Reserved" / "Booked" for taken.
+    // Newer layouts also carry an "Open Slots" number in cells[5]; prefer it.
+    const openSlots = /^\d+$/.test(cells[5] ?? "") ? parseInt(cells[5], 10) : NaN;
     const rowText = cells.slice(5).join(" ");
-    const availMatches = rowText.match(/Available/gi);
-    const playersAvail = availMatches ? availMatches.length : 4;
+    const availMatches = rowText.match(/\bAvailable\b/gi);
+    const playersAvail = Number.isFinite(openSlots)
+      ? openSlots
+      : availMatches
+        ? availMatches.length
+        : 4;
+    if (playersAvail <= 0) continue;
 
     const teeTimeAt = parsePacificDateTime(date, time);
     if (!teeTimeAt) continue;
@@ -187,6 +185,71 @@ function parseTeeSheet(
     });
   }
   return out;
+}
+
+/**
+ * Guard against a silent zero. Returns a reason string when the page has a
+ * tee sheet table with rows but none of them could be read (layout change),
+ * or none match this course's name filter (name drift). Returns null when
+ * the page is fine, including a real "nothing open" day where rows parse but
+ * are all Unavailable / full, and a day with no table rows at all.
+ */
+export function teeSheetProblem(
+  html: string,
+  courseFilter: string | undefined,
+): string | null {
+  const table = html.match(
+    /id=["']grwebsearch_output_table["'][\s\S]*?<tbody[^>]*>([\s\S]*?)<\/tbody>/i,
+  );
+  if (!table) return null;
+  const rawRows = (table[1].match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) ?? []).filter((tr) =>
+    /<td/i.test(tr),
+  ).length;
+  if (rawRows === 0) return null;
+  const rows = teeSheetRows(html);
+  if (rows.length === 0) {
+    return `table has ${rawRows} rows but 0 could be read (page layout changed?)`;
+  }
+  if (
+    courseFilter &&
+    !rows.some((c) => c[4].toLowerCase().includes(courseFilter.toLowerCase()))
+  ) {
+    return `${rows.length} rows read but none match course filter "${courseFilter}"`;
+  }
+  return null;
+}
+
+/** Text cells of every result row whose time and date cells look valid. */
+function teeSheetRows(html: string): string[][] {
+  const rows: string[][] = [];
+  // Each <tr> in the result table:
+  //   cells[0] = status / action ("Unavailable" or "Book Now" / "Available")
+  //   cells[1] = time     ("7:39 am")
+  //   cells[2] = date     ("05/17/2026")
+  //   cells[3] = holes    ("18 (Front)")
+  //   cells[4] = course   ("Admiral Baker North")
+  //   cells[5+]= per-slot availability (when bookable)
+  //
+  // By Dec 2026 WebTrac's responsive theme puts a hidden label inside every
+  // cell (<span class="mobile-column-header" aria-hidden="true">Time</span>),
+  // so a cell's text read "Time 1:39 pm" and every row failed the time check:
+  // runs "succeeded" with 0 times. Those label spans are dropped before parsing.
+  const trMatches = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) ?? [];
+  for (const tr of trMatches) {
+    const cells = (tr.match(/<td[^>]*>([\s\S]*?)<\/td>/gi) ?? []).map((c) =>
+      c
+        .replace(/<span[^>]*mobile-column-header[^>]*>[\s\S]*?<\/span>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
+    if (cells.length < 5) continue;
+    if (!/^\d{1,2}:\d{2}\s*(am|pm)/i.test(cells[1])) continue;
+    if (!/^\d{2}\/\d{2}\/\d{4}/.test(cells[2])) continue;
+    rows.push(cells);
+  }
+  return rows;
 }
 
 function parsePacificDateTime(date: string, time: string): Date | null {

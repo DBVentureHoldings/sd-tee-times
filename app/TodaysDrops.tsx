@@ -93,7 +93,7 @@ export function DropCard({ drop }: { drop: Drop }) {
   const shareText = [
     `🔥 ${shareCourseName(courseName)}`,
     `${formatDayChip(day)} · ${formatTime(time)}`,
-    `${formatPrice(row.price_cents)} · ${row.players_avail} spot${row.players_avail === 1 ? "" : "s"}`,
+    `${row.price_cents == null ? "Price at booking" : formatPrice(row.price_cents)} · ${row.players_avail} spot${row.players_avail === 1 ? "" : "s"}`,
   ].join(", ");
   const shareUrl = row.courses?.slug
     ? courseShareUrl(row.courses.slug, day, "drop")
@@ -156,14 +156,20 @@ export function DropCard({ drop }: { drop: Drop }) {
 
         {/* Price + spots */}
         <div className="mt-0.5 flex items-baseline gap-2 text-sm">
-          <span
-            className={
-              "font-display text-[27px] leading-none tabular-nums " +
-              (drop.kind === "deal" ? "text-magred" : "text-black")
-            }
-          >
-            {formatPrice(row.price_cents)}
-          </span>
+          {row.price_cents == null ? (
+            // Unpriced sources (Admiral Baker / WebTrac) list times without
+            // fees; same label as the tee rows, never a bare dash.
+            <span className="tee-pab">Price at booking</span>
+          ) : (
+            <span
+              className={
+                "font-display text-[27px] leading-none tabular-nums " +
+                (drop.kind === "deal" ? "text-magred" : "text-black")
+              }
+            >
+              {formatPrice(row.price_cents)}
+            </span>
+          )}
           {drop.kind === "deal" && drop.usualCents != null && (
             <span className="text-[13px] font-semibold tabular-nums text-soft line-through">
               {formatPrice(drop.usualCents)}

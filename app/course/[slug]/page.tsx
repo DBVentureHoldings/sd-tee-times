@@ -306,7 +306,9 @@ export default async function CoursePage({
       </div>
       <div className="tile">
         <dt>{feeHoles && priceRange ? `${feeHoles}-hole fees` : "Green fees"}</dt>
-        <dd>{priceRange ?? "—"}</dd>
+        {/* Open times but no fee figure (the booking site lists none, as on
+            Admiral Baker's Navy WebTrac): point to the booking page. */}
+        <dd>{priceRange ?? (openCount > 0 ? "At booking" : "—")}</dd>
       </div>
       <div className="tile">
         <dt>Location</dt>

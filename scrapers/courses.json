@@ -962,7 +962,8 @@
       "interfaceParameter": "webtrac_southwest",
       "module": "GR",
       "secondaryCode": "28",
-      "courseNameFilter": "Admiral Baker North"
+      "courseNameFilter": "Admiral Baker North",
+      "daysAhead": 7
     },
     "active": true,
     "pairSlug": "admiral-baker-south",
@@ -997,7 +998,8 @@
       "interfaceParameter": "webtrac_southwest",
       "module": "GR",
       "secondaryCode": "29",
-      "courseNameFilter": "Admiral Baker South"
+      "courseNameFilter": "Admiral Baker South",
+      "daysAhead": 7
     },
     "active": true,
     "pairSlug": "admiral-baker-north",

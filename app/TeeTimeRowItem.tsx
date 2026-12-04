@@ -215,7 +215,10 @@ export function TeeTimeRowItem({
         )}
       </div>
       <div className="tee-p">
-        {residentOnly ? (
+        {/* No figure from the course's booking site (resident-only rows, and
+            sites that list times without prices, like Admiral Baker's Navy
+            WebTrac): say where the price is instead of a bare dash. */}
+        {residentOnly || row.price_cents == null ? (
           <span className="tee-pab">Price at booking</span>
         ) : deal.isDeal ? (
           <span
