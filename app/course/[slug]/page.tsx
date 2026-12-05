@@ -14,6 +14,7 @@ import {
   formatDayHeader,
   formatPrice,
   formatPriceRange,
+  formatStamp,
   formatTime,
 } from "@/lib/format";
 import { buildDealBaselines } from "@/lib/deals";
@@ -23,7 +24,7 @@ import {
   BUCKET_SHORT,
 } from "@/lib/insights";
 import { DayGroupedList, UpdatedStamp } from "@/app/DayGroupedList";
-import { Freshness } from "@/app/Freshness";
+import { Freshness, UpdatedAgo } from "@/app/Freshness";
 import { CourseAlertForm } from "@/app/CourseAlertForm";
 import { CourseFacts } from "@/app/CourseFacts";
 import { CoursePlaybook } from "@/app/CoursePlaybook";
@@ -85,6 +86,33 @@ function pickNearby(rows: TeeTimeRow[], pairSlug: string | undefined): TeeTimeRo
   return picked.sort(
     (a, b) => new Date(a.tee_time_at).getTime() - new Date(b.tee_time_at).getTime(),
   );
+}
+
+/** Rendered day sections in the day-grouped list below (its maxDays). */
+const LIST_DAYS = 4;
+
+/**
+ * "Sat 5" for a "2026-12-05" day key: the day-jump chip label. Built from
+ * the key alone (no clock), so a page cached across midnight never says
+ * "Today" about yesterday.
+ */
+const CHIP_PARTS_FMT = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+function chipDayLabel(key: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  const parts = CHIP_PARTS_FMT.formatToParts(new Date(Date.UTC(y, m - 1, d, 12)));
+  const wd = parts.find((p) => p.type === "weekday")?.value ?? "";
+  const dn = parts.find((p) => p.type === "day")?.value ?? "";
+  return `${wd} ${dn}`;
+}
+
+/** First sentence of a sourced playbook tip ("... every day. That is ..."). */
+function firstSentence(text: string): string {
+  const m = /^.*?\.(?=\s|$)/.exec(text);
+  return m ? m[0] : text;
 }
 
 /**
@@ -318,6 +346,53 @@ export default async function CoursePage({
       : `from ${formatPrice(insights.priceRange[0])} to ${formatPrice(insights.priceRange[1])}`
     : null;
 
+  // Resident split. Every time here may need a City of San Diego Resident
+  // ID Card (Torrey Pines today): then the top of the page says so and
+  // points to the booking rules from the course's sourced playbook.
+  const openToAll = openCount - residentCount;
+  const allResident = openCount > 0 && residentCount === openCount;
+  // The non-resident window first (whole tip), then the daily release time
+  // (first sentence); both are sourced tips, and either may be missing.
+  const nonResTips = allResident
+    ? [/^Non-residents/, /^New tee times/]
+        .map((re) => course.playbook?.tips.find((t) => re.test(t.text)))
+        .filter((t): t is NonNullable<typeof t> => t != null)
+        // Full non-resident tip: its second sentence says the $50 does not
+        // count toward green fees, so it is not read as the price.
+        .map((t) => (/^Non-residents/.test(t.text) ? t.text : firstSentence(t.text)))
+    : [];
+
+  // Day-jump chips: one per day with open times, in date order. The first
+  // LIST_DAYS days are sections of the list below (their #d-YYYY-MM-DD
+  // anchors); later days open that day on the full tee sheet; the newest
+  // day past the 14-day window (Coronado) jumps to its own block.
+  const dayCounts = new Map<string, number>();
+  for (const r of listRows) {
+    const k = dayKey(new Date(r.tee_time_at));
+    dayCounts.set(k, (dayCounts.get(k) ?? 0) + 1);
+  }
+  const listDayKeys = Array.from(dayCounts.keys()).sort();
+  const newestKey =
+    newestRows.length > 0 ? dayKey(new Date(newestRows[0].tee_time_at)) : null;
+  const dayChips = [
+    ...listDayKeys.map((d, i) => ({
+      key: d,
+      count: dayCounts.get(d) ?? 0,
+      href: i < LIST_DAYS ? `#${dayAnchorId(d)}` : `/?day=${d}&course=${slug}`,
+      onPage: i < LIST_DAYS,
+    })),
+    ...(newestKey
+      ? [
+          {
+            key: newestKey,
+            count: newestRows.length,
+            href: `#${dayAnchorId(newestKey)}`,
+            onPage: true,
+          },
+        ]
+      : []),
+  ];
+
   // Structured data: identify the course + a breadcrumb trail.
   const jsonLd = {
     "@context": "https://schema.org",
@@ -365,11 +440,34 @@ export default async function CoursePage({
   // The three stat tiles. With times open they close the title sheet; with
   // nothing open they follow the empty state (same order as before).
   const statTiles = (
-    <dl className="tiles">
-      <div className="tile">
-        <dt>Open times</dt>
-        <dd className="g">{openCount}</dd>
-      </div>
+    <dl
+      className={residentCount > 0 && !allResident ? "tiles tiles-4" : "tiles"}
+    >
+      {allResident ? (
+        // Nothing here is open to all; a green "0" tile would read as "you
+        // cannot play here" next to the non-resident booking line above.
+        <div className="tile">
+          <dt>Resident ID only</dt>
+          <dd>{residentCount}</dd>
+        </div>
+      ) : residentCount > 0 ? (
+        // Split so a reader without the card sees at once what is bookable.
+        <>
+          <div className="tile">
+            <dt>Open to all</dt>
+            <dd className="g">{openToAll}</dd>
+          </div>
+          <div className="tile">
+            <dt>Resident ID only</dt>
+            <dd>{residentCount}</dd>
+          </div>
+        </>
+      ) : (
+        <div className="tile">
+          <dt>Open times</dt>
+          <dd className="g">{openCount}</dd>
+        </div>
+      )}
       <div className="tile">
         <dt>{feeHoles && priceRange ? `${feeHoles}-hole fees` : "Green fees"}</dt>
         {/* Open times but no fee figure (the booking site lists none, as on
@@ -469,158 +567,101 @@ export default async function CoursePage({
           </div>
         )}
         {openCount > 0 && (
+          // Short visible intro: count, fees, freshness. The full intro is
+          // in "About {n} tee times" below the list.
           <p className="paper-p mt-2.5">
-            Open tee times for {n}
-            {kindPhrase ? `, ${kindPhrase}` : ""} in {area}. At the last
-            refresh there {openCount === 1 ? "was" : "were"}{" "}
             <strong>
               {openCount} open {openCount === 1 ? "time" : "times"}
-            </strong>
-            {residentCount > 0
-              ? ` (${residentCount} marked "Resident ID Card required")`
-              : ""}{" "}
-            over the next {windowDays > WINDOW_DAYS ? `${windowDays} days` : "two weeks"}
-            {priceProse ? (
-              <>
-                , with {feeHoles ? `${feeHoles}-hole ` : ""}green fees{" "}
-                <strong>{priceProse}</strong>
-              </>
-            ) : null}
-            . Times and prices are as of the Updated line under the list. Tap
-            Book to go to the booking page the course uses. No login here,
-            and we add no fees; a booking page can add its own at checkout.
-            {course.rateLabel ? ` Price note: ${course.rateLabel}.` : ""}
-            {residentCount > 0
-              ? ` Times marked "Resident ID Card required" can only be booked with a City of San Diego Resident ID Card. We do not show a price for those; the booking page shows it when you book.`
+            </strong>{" "}
+            in the next{" "}
+            {windowDays > WINDOW_DAYS ? `${windowDays} days` : "two weeks"}
+            {/* All-resident: the bold line below says it, once. */}
+            {!allResident && residentCount > 0
+              ? ` (${residentCount} need a Resident ID Card)`
               : ""}
+            {priceRange
+              ? `, ${feeHoles ? `${feeHoles}-hole ` : ""}green fees ${priceRange}`
+              : ""}
+            .
+            {lastScrape && (
+              <>
+                {" "}
+                <UpdatedAgo
+                  iso={lastScrape.toISOString()}
+                  initial={`Updated ${formatStamp(lastScrape)} PT`}
+                />
+                .
+              </>
+            )}
+          </p>
+        )}
+        {allResident && (
+          // Every listed time needs the card: tell everyone else, at the
+          // top, what they can do instead (sourced booking rules only).
+          <p className="paper-p mt-2.5">
+            <strong>
+              Every time listed here needs a City of San Diego Resident ID
+              Card.
+            </strong>
+            {nonResTips.length > 0 ? ` ${nonResTips.join(" ")}` : ""}{" "}
+            {course.playbook && (
+              <a href="#get-a-time" className="paper-link whitespace-nowrap">
+                Booking rules
+              </a>
+            )}
           </p>
         )}
       </header>
       {openCount > 0 && <div className="mt-4">{statTiles}</div>}
+      {dayChips.length > 0 && (
+        <nav aria-label="Jump to a day" className="mt-4">
+          <div
+            className="strip strip-in"
+            data-scroll={dayChips.length > 4 ? "" : undefined}
+          >
+            {dayChips.map((c) => {
+              const full = formatDayHeader(
+                new Date(`${c.key}T20:00:00Z`),
+              );
+              const label = `${full}, ${c.count} open ${c.count === 1 ? "time" : "times"}${c.onPage ? "" : ", on the full tee sheet"}`;
+              return c.onPage ? (
+                <a
+                  key={c.key}
+                  href={c.href}
+                  data-day-chip
+                  aria-label={label}
+                  className="chip chip-day"
+                >
+                  {chipDayLabel(c.key)}
+                  <span className="chip-n" aria-hidden="true">
+                    · {c.count}
+                  </span>
+                </a>
+              ) : (
+                <Link
+                  key={c.key}
+                  href={c.href}
+                  prefetch={false}
+                  rel="nofollow"
+                  data-day-chip
+                  aria-label={label}
+                  className="chip chip-day"
+                >
+                  {chipDayLabel(c.key)}
+                  <span className="chip-n" aria-hidden="true">
+                    · {c.count}
+                  </span>
+                  {/* Cue: this chip leaves the page for the tee sheet. */}
+                  <span className="chip-out" aria-hidden="true">
+                    →
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
       </div>
-
-      {/* Nothing open here: the next times at the paired course and the
-          rest of the area, then the booking rules. With times open the facts
-          sit below the list instead, so the tee times still come first. */}
-      {openCount === 0 && nearbyRows.length > 0 && (
-        <section className="sheet tee-sheet">
-          <i className="pin" aria-hidden="true" />
-          <i className="pin pin-r" aria-hidden="true" />
-          <div className="day-hd">
-            <h2>Open now nearby</h2>
-            <p className="day-note">
-              The next times at{" "}
-              {nearbyHasPair && pair
-                ? `${courseDisplayName(pair)} and other `
-                : ""}
-              {areaHeading} courses.
-            </p>
-          </div>
-          {Array.from(
-            nearbyRows.reduce((m, r) => {
-              const k = dayKey(new Date(r.tee_time_at));
-              m.set(k, [...(m.get(k) ?? []), r]);
-              return m;
-            }, new Map<string, TeeTimeRow[]>()),
-          ).map(([d, dayRows]) => (
-            <div key={d} className="tee-day">
-              <div className="day-hd">
-                <h3>{formatDayHeader(new Date(dayRows[0].tee_time_at))}</h3>
-              </div>
-              <TeeColHead />
-              <ul data-tee-group className="tee-list data-[tee-empty]:hidden">
-                {dayRows.map((r) => (
-                  <TeeTimeRowItem
-                    key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
-                    row={r}
-                    // The intro names the area; a tag on some rows and not
-                    // others ("Other" courses get none) read as two kinds.
-                    showArea={false}
-                  />
-                ))}
-              </ul>
-            </div>
-          ))}
-          <UpdatedStamp at={lastScrape} prefix="Tee sheet updated" />
-        </section>
-      )}
-      {openCount === 0 && <CourseFacts course={course} />}
-
-      {/* Price guide — unique per-course data (bucket medians, weekday vs
-          weekend) computed from live rows. Only renders stats with enough
-          samples to be honest. */}
-      {Object.keys(insights.bucketMedians).length > 0 && (
-        <section className="sheet sheet-pad">
-          <h2 className="paper-h2">
-            {n} Green Fees &amp; Price Guide
-          </h2>
-          <div className="tiles mt-3">
-            {(Object.entries(insights.bucketMedians) as Array<
-              [keyof typeof BUCKET_LABEL, number]
-            >).map(([bucket, med]) => (
-              <div key={bucket} className="tile">
-                <div className="tile-k">
-                  {/* "Morning (before 11am)": the window goes on its own
-                      line in sentence case; the text is unchanged. */}
-                  {BUCKET_LABEL[bucket].split(" (")[0]}
-                  {BUCKET_LABEL[bucket].includes(" (") && (
-                    <small>
-                      {" ("}
-                      {BUCKET_LABEL[bucket].split(" (").slice(1).join(" (")}
-                    </small>
-                  )}
-                </div>
-                <div className="tile-v">~{formatPrice(med)}</div>
-              </div>
-            ))}
-          </div>
-          <p className="paper-p mt-3">
-            {insights.cheapestBucket && (
-              <>
-                The cheapest window at {n} is typically{" "}
-                <strong>
-                  {BUCKET_SHORT[insights.cheapestBucket.bucket]} at ~
-                  {formatPrice(insights.cheapestBucket.median)}
-                </strong>
-                .{" "}
-              </>
-            )}
-            {insights.weekdayRange && insights.weekendRange && (
-              <>
-                Weekday rounds run{" "}
-                {formatPriceRange(
-                  insights.weekdayRange[0],
-                  insights.weekdayRange[1],
-                )}{" "}
-                vs{" "}
-                {formatPriceRange(
-                  insights.weekendRange[0],
-                  insights.weekendRange[1],
-                )}{" "}
-                on weekends.{" "}
-              </>
-            )}
-            Open times span {insights.daysWithTimes} of the next {windowDays} days
-            {insights.foursomeCount > 0 && (
-              <>
-                , including {insights.foursomeCount}{" "}
-                {insights.foursomeCount === 1 ? "slot" : "slots"} with room for
-                a foursome
-              </>
-            )}
-            . Figures reflect availability as of this page&apos;s last
-            refresh.
-          </p>
-        </section>
-      )}
-
-      {/* Tactics for the hard-to-book courses: official rules with their
-          sources, then our own dated observations. Static. */}
-      <CoursePlaybook course={course} />
-
-      {/* Course-specific alert signup — highest-intent ask for a visitor who
-          arrived searching for this exact course. */}
-      {openCount > 0 && <CourseAlertForm courseName={n} courseSlug={slug} />}
 
       {/* The newest day the course has opened, past the shared 14-day
           window. This is the day with the most choice, so it leads. */}
@@ -677,14 +718,15 @@ export default async function CoursePage({
         </section>
       )}
 
-      {/* Live tee times, grouped by day. Capped to the next few days: the
+      {/* Live tee times, grouped by day, straight under the title sheet:
+          the tee times come first. Capped to the next few days: the
           later ones are summarized in a "+N more" line and live one tap away
           behind the CTA below, which keeps these ~37 pages cheap to rebuild. */}
-      {listRows.length > 0 ? (
+      {listRows.length > 0 && (
         <DayGroupedList
           rows={listRows}
           baselines={baselines}
-          maxDays={4}
+          maxDays={LIST_DAYS}
           maxRowsPerDay={40}
           hideCourseName
           share
@@ -692,7 +734,55 @@ export default async function CoursePage({
           updatedAt={lastScrape}
           sheetQuery={`course=${slug}`}
         />
-      ) : (
+      )}
+      {/* Nothing open here: the next times at the paired course and the
+          rest of the area, then the booking rules. With times open the facts
+          sit below the list instead, so the tee times still come first. */}
+      {openCount === 0 && nearbyRows.length > 0 && (
+        <section className="sheet tee-sheet">
+          <i className="pin" aria-hidden="true" />
+          <i className="pin pin-r" aria-hidden="true" />
+          <div className="day-hd">
+            <h2>Open now nearby</h2>
+            <p className="day-note">
+              The next times at{" "}
+              {nearbyHasPair && pair
+                ? `${courseDisplayName(pair)} and other `
+                : ""}
+              {areaHeading} courses.
+            </p>
+          </div>
+          {Array.from(
+            nearbyRows.reduce((m, r) => {
+              const k = dayKey(new Date(r.tee_time_at));
+              m.set(k, [...(m.get(k) ?? []), r]);
+              return m;
+            }, new Map<string, TeeTimeRow[]>()),
+          ).map(([d, dayRows]) => (
+            <div key={d} className="tee-day">
+              <div className="day-hd">
+                <h3>{formatDayHeader(new Date(dayRows[0].tee_time_at))}</h3>
+              </div>
+              <TeeColHead />
+              <ul data-tee-group className="tee-list data-[tee-empty]:hidden">
+                {dayRows.map((r) => (
+                  <TeeTimeRowItem
+                    key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
+                    row={r}
+                    // The intro names the area; a tag on some rows and not
+                    // others ("Other" courses get none) read as two kinds.
+                    showArea={false}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+          <UpdatedStamp at={lastScrape} prefix="Tee sheet updated" />
+        </section>
+      )}
+      {openCount === 0 && <CourseFacts course={course} />}
+
+      {listRows.length === 0 && (
         <>
           <TrackView event="No times" data={{ course: slug }} />
           {lastScrape && nearbyRows.length === 0 && (
@@ -760,6 +850,117 @@ export default async function CoursePage({
           Course booking page
         </a>
       </div>
+      )}
+
+      {/* Tactics for the hard-to-book courses first (the most useful thing
+          after the times): official rules with their sources, then our own
+          dated observations. Static. */}
+      <CoursePlaybook course={course} />
+
+      {/* Course-specific alert signup — highest-intent ask for a visitor who
+          arrived searching for this exact course. */}
+      {openCount > 0 && <CourseAlertForm courseName={n} courseSlug={slug} />}
+
+      {/* About: the full intro, moved below the list so the tee times
+          come first. Same text as before; the top keeps a two-line
+          summary. */}
+      {openCount > 0 && (
+        <section className="sheet sheet-pad space-y-3">
+          <h2 className="paper-h2">About {n} tee times</h2>
+            <p className="paper-p">
+              Open tee times for {n}
+              {kindPhrase ? `, ${kindPhrase}` : ""} in {area}. At the last
+              refresh there {openCount === 1 ? "was" : "were"}{" "}
+              <strong>
+                {openCount} open {openCount === 1 ? "time" : "times"}
+              </strong>
+              {residentCount > 0
+                ? ` (${residentCount} marked "Resident ID Card required")`
+                : ""}{" "}
+              over the next {windowDays > WINDOW_DAYS ? `${windowDays} days` : "two weeks"}
+              {priceProse ? (
+                <>
+                  , with {feeHoles ? `${feeHoles}-hole ` : ""}green fees{" "}
+                  <strong>{priceProse}</strong>
+                </>
+              ) : null}
+              . Times and prices are as of the Updated line under the list. Tap
+              Book to go to the booking page the course uses. No login here,
+              and we add no fees; a booking page can add its own at checkout.
+              {course.rateLabel ? ` Price note: ${course.rateLabel}.` : ""}
+              {residentCount > 0
+                ? ` Times marked "Resident ID Card required" can only be booked with a City of San Diego Resident ID Card. We do not show a price for those; the booking page shows it when you book.`
+                : ""}
+            </p>
+        </section>
+      )}
+
+      {/* Price guide — unique per-course data (bucket medians, weekday vs
+          weekend) computed from live rows. Only renders stats with enough
+          samples to be honest. */}
+      {Object.keys(insights.bucketMedians).length > 0 && (
+        <section className="sheet sheet-pad">
+          <h2 className="paper-h2">
+            {n} Green Fees &amp; Price Guide
+          </h2>
+          <div className="tiles mt-3">
+            {(Object.entries(insights.bucketMedians) as Array<
+              [keyof typeof BUCKET_LABEL, number]
+            >).map(([bucket, med]) => (
+              <div key={bucket} className="tile">
+                <div className="tile-k">
+                  {/* "Morning (before 11am)": the window goes on its own
+                      line in sentence case; the text is unchanged. */}
+                  {BUCKET_LABEL[bucket].split(" (")[0]}
+                  {BUCKET_LABEL[bucket].includes(" (") && (
+                    <small>
+                      {" ("}
+                      {BUCKET_LABEL[bucket].split(" (").slice(1).join(" (")}
+                    </small>
+                  )}
+                </div>
+                <div className="tile-v">~{formatPrice(med)}</div>
+              </div>
+            ))}
+          </div>
+          <p className="paper-p mt-3">
+            {insights.cheapestBucket && (
+              <>
+                The cheapest window at {n} is typically{" "}
+                <strong>
+                  {BUCKET_SHORT[insights.cheapestBucket.bucket]} at ~
+                  {formatPrice(insights.cheapestBucket.median)}
+                </strong>
+                .{" "}
+              </>
+            )}
+            {insights.weekdayRange && insights.weekendRange && (
+              <>
+                Weekday rounds run{" "}
+                {formatPriceRange(
+                  insights.weekdayRange[0],
+                  insights.weekdayRange[1],
+                )}{" "}
+                vs{" "}
+                {formatPriceRange(
+                  insights.weekendRange[0],
+                  insights.weekendRange[1],
+                )}{" "}
+                on weekends.{" "}
+              </>
+            )}
+            Open times span {insights.daysWithTimes} of the next {windowDays} days
+            {insights.foursomeCount > 0 && (
+              <>
+                , including {insights.foursomeCount}{" "}
+                {insights.foursomeCount === 1 ? "slot" : "slots"} with room for
+                a foursome
+              </>
+            )}
+            . Figures reflect availability as of this page&apos;s last
+            refresh.
+          </p>
+        </section>
       )}
 
       {/* Static course facts (booking rules, address, phone, official

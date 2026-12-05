@@ -20,6 +20,7 @@ export function AlertCaptureForm({
   cta = "Email me",
   source,
   compact = false,
+  note,
   successNote = "One email a week, before the weekend. Unsubscribe anytime.",
 }: {
   title: string;
@@ -27,6 +28,8 @@ export function AlertCaptureForm({
   cta?: string;
   source: string;
   compact?: boolean;
+  /** Small reassurance line under the form ("Free. One email Thursday..."). */
+  note?: string;
   successNote?: string;
 }) {
   const [email, setEmail] = useState("");
@@ -133,6 +136,9 @@ export function AlertCaptureForm({
           {state === "loading" ? "…" : cta}
         </button>
       </form>
+      {note && (
+        <p className="mt-2 text-sm font-medium text-[#EDF3EC]">{note}</p>
+      )}
       {state === "error" && (
         <p className="mt-2 text-sm font-semibold text-cream">{msg}</p>
       )}

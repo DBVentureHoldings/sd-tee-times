@@ -42,6 +42,17 @@
                     shadow, Bebas Neue, 44px tall
      .chip          filter chip / tab (paper); .chip.chip-on = selected green
      .strip         horizontal scroller that leaves room for hard shadows
+     .strip.strip-in  the same scroller kept inside a sheet (course-page day
+                    jump chips); [data-scroll] when it holds many chips
+     .chip.chip-day a slightly tighter chip for "Sat 5 · 23" day jumps
+                    (.chip-out = the arrow on chips that open the tee sheet)
+     .tiles.tiles-4 four stat tiles: 2 x 2 on phones, one row from 640px
+     .home-strip    homepage one-liner above the tee sheet (a .sheet.sheet-flat
+                    <p>): .home-strip-tag = green "Free · No login" label,
+                    .home-strip-link = its "How it works" link
+     .sheet-band    a cork band inside a .sheet, between runs of tee rows
+                    (homepage drops + email card); add .cork for the fill
+     .tee-split     wrapper for those runs (ul.tee-list, band, ul.tee-list)
 
    Tee sheet ("scoreboard") rows
      .tee-colhead   the TIME | COURSE | PRICE header strip (3 <span>s)
@@ -816,6 +827,92 @@ body:has([data-wide]) .site-col {
   .cork-label-sm {
     letter-spacing: 0.2em;
   }
+}
+
+/* Course pages: the day-jump chips at the foot of the title sheet. A .strip
+   that stays inside its sheet (no bleed); data-scroll marks a strip with more
+   chips than fit, and leaves room so a cut-off chip shows it scrolls. */
+.strip.strip-in {
+  margin: 0 -2px;
+  padding: 2px 2px 8px;
+  gap: 8px;
+}
+.strip.strip-in[data-scroll] {
+  padding-right: 16px;
+}
+/* Day anchors (chips, share links) land with a little paper above the
+   heading instead of flush with the top of the screen. */
+.tee-day[id],
+section[id^="d-"],
+#get-a-time {
+  scroll-margin-top: 14px;
+}
+.chip.chip-day {
+  padding: 2px 11px 0;
+  font-size: 17px;
+}
+/* Arrow on day chips that open the full tee sheet instead of jumping. */
+.chip > .chip-out {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  color: #3d4149;
+}
+/* Four stat tiles (open to all / resident only / fees / location): 2 x 2
+   on phones, one row from 640px. */
+.tiles.tiles-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 640px) {
+  .tiles.tiles-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Homepage: the one line above the tee sheet. */
+.home-strip {
+  padding: 9px 12px 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--soft);
+}
+.home-strip-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 3px 7px 1px;
+  background: var(--green);
+  color: #f5efe0;
+  font-family: var(--font-display), Impact, sans-serif;
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.home-strip-link {
+  /* Bigger tap area without growing the line. */
+  display: inline-block;
+  margin: -12px 0;
+  padding: 12px 0;
+  font-weight: 700;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+#home-intro {
+  scroll-margin-top: 14px;
+}
+/* Homepage: drops / email card between runs of tee rows, on a strip of cork
+   that reads as a gap in the sheet. The rule above it is the run's own. */
+.sheet-band {
+  padding: 14px 16px 16px;
+  border-bottom: 2px solid var(--ink);
+}
+/* The column head hides with the list once every row has passed. */
+.tee-colhead:has(+ .tee-split > .tee-list.peer[data-tee-empty]) {
+  display: none;
 }
 
 /* ---- text blocks on paper ---- */

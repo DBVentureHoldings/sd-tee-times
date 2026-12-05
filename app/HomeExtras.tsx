@@ -7,6 +7,7 @@ import {
   coverageAreaPhrase,
 } from "@/lib/courses";
 import { GUIDE_LINKS } from "./SiteFooter";
+import { UpdatedAgo } from "./Freshness";
 import { SITE_URL } from "@/lib/site";
 
 // WebSite + Organization for the homepage only. Name and URL, nothing else:
@@ -40,17 +41,56 @@ const SITE_LD = JSON.stringify({
  */
 
 /**
- * What the site is, set as a clubhouse notice pinned above the tee sheet:
- * cream card stock, a double rule, a green masthead strip and a few ruled
- * lines. Kept short so the tee sheet still starts near the top on a phone.
- * Plain text in the HTML, so crawlers read it like the old paragraph.
+ * The one line above the tee sheet: what the site is, how fresh the sheet
+ * is (live "checked N minutes ago", see UpdatedAgo) and a link down to the
+ * full notice. Kept to a slim paper label so the first tee row stays near
+ * the top of a phone screen.
+ */
+export function HomeStrip({
+  lastScrapeIso,
+  initial,
+}: {
+  /** Last scrape (ISO), or null when there is none. */
+  lastScrapeIso: string | null;
+  /** Server-rendered stamp, e.g. "checked Fri Dec 4, 3:05 PM PT". */
+  initial: string;
+}) {
+  const count = courseCounts().total;
+  return (
+    <p id="home-strip" className="home-strip sheet sheet-flat">
+      <b className="home-strip-tag">Free &middot; No login</b> Every open tee
+      time at {count} courses
+      {lastScrapeIso && (
+        <>
+          ,{" "}
+          <span className="whitespace-nowrap font-semibold text-black">
+            <UpdatedAgo iso={lastScrapeIso} initial={initial} prefix="checked" />
+          </span>
+        </>
+      )}
+      . Tap Book to book on the course&apos;s own site.{" "}
+      <a href="#home-intro" className="home-strip-link">
+        How it works
+      </a>
+    </p>
+  );
+}
+
+/**
+ * What the site is, set as a clubhouse notice: cream card stock, a double
+ * rule, a green masthead strip and a few ruled lines. Sits below the tee
+ * sheet (HomeStrip above the sheet links down to it). Plain text in the
+ * HTML, so crawlers read it like the old paragraph.
+ *
+ * "Days" is WINDOW_DAYS in lib/supabase-server.ts (14): the day picker
+ * offers today plus every later day in that window that has open times.
  */
 export function HomeIntro() {
   const count = courseCounts().total;
   const items: Array<[string, React.ReactNode]> = [
     ["Courses", <>{count} across {coverageAreaPhrase()}</>],
-    ["Days", <>Today, tomorrow and this weekend</>],
-    ["Updated", <>The time of our last check is on the sheet</>],
+    ["Days", <>Today and up to two weeks ahead</>],
+    ["Updated", <>Our last check time is at the top of the page</>],
     ["To book", <>Tap Book for that course&apos;s booking page</>],
   ];
   return (

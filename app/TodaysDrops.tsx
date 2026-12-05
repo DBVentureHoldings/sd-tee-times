@@ -60,7 +60,7 @@ export function TodaysDrops({ drops }: { drops: Drop[] }) {
           </svg>
           <h2>Today&apos;s Drops</h2>
         </div>
-        <span className="cork-label-sm max-[359px]:hidden">The rare ones</span>
+        <span className="cork-label-sm max-[479px]:hidden">The rare ones</span>
       </div>
       {/* Horizontal scroll strip; cards are fixed-width so they peek the next. */}
       <div className="strip gap-3">

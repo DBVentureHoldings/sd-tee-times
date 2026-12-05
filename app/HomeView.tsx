@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import {
   fetchLastScrapeAt,
@@ -31,7 +32,7 @@ import { DayLabel, Freshness, UpdatedAgo, StaleNotice } from "./Freshness";
 import { fetchSDForecast, type DayWeather } from "@/lib/weather";
 import { buildDealBaselines, getDealInfo } from "@/lib/deals";
 import { capRowsForWindow } from "@/lib/row-cap";
-import { HomeCourseDirectory, HomeFaq, HomeIntro } from "./HomeExtras";
+import { HomeCourseDirectory, HomeFaq, HomeIntro, HomeStrip } from "./HomeExtras";
 import { FeedbackLink } from "./SiteFooter";
 // Region / short / hidden membership is derived from scrapers/courses.json
 // (the single source of truth — see lib/courses.ts). Adding a course is a
@@ -607,6 +608,58 @@ export async function HomeView({
   if (timeFilter !== "all") showAllParts.push(`time=${timeFilter}`);
   // all=1 lifts /browse's row cap (app/browse/page.tsx).
   showAllParts.push("all=1");
+  const showAllHref = `/?${showAllParts.join("&")}`;
+
+  // Revealed by Freshness once every row in the list has teed off.
+  const passedNote = (
+    <p className="hidden border-b-2 border-ink p-6 text-center text-sm text-soft peer-data-[tee-empty]:block">
+      Those times have passed. Pick a later day above.
+    </p>
+  );
+
+  // Today's Drops and the email card ride inside the tee sheet on the
+  // default view, as cork bands between runs of rows, so the first tee row
+  // sits right under the day tiles. Drops come after the first 6 rows that
+  // will still be open for the life of this cached page (rows teeing off
+  // sooner are hidden as they pass, and would otherwise leave the drops at
+  // the top of the sheet), at most 12 rows down; the email card follows
+  // 8 rows later. A short day puts them after its last row.
+  const dropsBand =
+    isDefaultView && drops.length > 0 ? (
+      <div data-tee-group className="sheet-band cork data-[tee-empty]:hidden">
+        <TodaysDrops drops={drops} />
+      </div>
+    ) : null;
+  const formBand = isDefaultView ? (
+    <div className="sheet-band cork">
+      <AlertCaptureForm
+        compact
+        source="homepage-inline"
+        title="The best SD tee times, in your inbox"
+        blurb="Once a week, before the weekend: the best weekend tee times and real deals across San Diego."
+        note="Free. One email Thursday. Unsubscribe anytime."
+        cta="Email me"
+      />
+    </div>
+  ) : null;
+  const liveFrom = generatedAt + STALE_AFTER_SEC * 1000;
+  const firstLive = shownRows.findIndex(
+    (r) => new Date(r.tee_time_at).getTime() >= liveFrom,
+  );
+  const cut1 = Math.min(
+    shownRows.length,
+    Math.max(6, Math.min(12, (firstLive < 0 ? shownRows.length : firstLive) + 6)),
+  );
+  const cut2 = Math.min(shownRows.length, cut1 + 20);
+  const rowRuns: Array<{ rows: TeeTimeRow[]; after: ReactNode }> = [
+    { rows: shownRows.slice(0, cut1), after: dropsBand },
+    { rows: shownRows.slice(cut1, cut2), after: formBand },
+    { rows: shownRows.slice(cut2), after: null },
+  ];
+  let lastRunIdx = 0;
+  rowRuns.forEach((run, i) => {
+    if (run.rows.length > 0) lastRunIdx = i;
+  });
 
   return (
     <>
@@ -621,23 +674,12 @@ export async function HomeView({
       {/* Primary heading for SEO. Visually hidden so the tee sheet still leads,
           but gives the homepage a single, keyword-focused <h1>. */}
       <h1 className="sr-only">{HOME_H1}</h1>
-      {/* What the site is, in one short paragraph (bare homepage only). */}
-      {home && <HomeIntro />}
-      {/* 🔥 Today's Drops — the hero, only on the clean default view. Sits
-          above the sticky bar so it's the first content; scrolls away as the
-          filter bar pins. */}
-      {isDefaultView && <TodaysDrops drops={drops} />}
-
-      {/* In-content capture directly under the drops — the in-content card is
-          the only format that has ever converted (both organic subscribers
-          came via course-page forms); the dismissible sticky bar never did. */}
-      {isDefaultView && (
-        <AlertCaptureForm
-          compact
-          source="homepage-inline"
-          title="The best SD tee times, in your inbox"
-          blurb="Once a week, before the weekend: the best weekend tee times and real deals across San Diego. Free."
-          cta="Email me"
+      {/* What the site is and how fresh the sheet is, in one slim line
+          (bare homepage only). The full notice sits below the sheet. */}
+      {home && (
+        <HomeStrip
+          lastScrapeIso={lastScrape ? lastScrape.toISOString() : null}
+          initial={lastScrape ? `checked ${formatStamp(lastScrape)} PT` : ""}
         />
       )}
 
@@ -692,21 +734,43 @@ export async function HomeView({
             counts={timeCounts}
           />
         </SecondaryFilters>
+        {/* The row cap, said up front too (the full note and button stay
+            under the list). Same target as the bottom "Show all". */}
+        {clippedCount > 0 && (
+          <p className="list-note flex flex-wrap items-center gap-x-2 text-sm text-soft">
+            <span>
+              Showing the first {shownRows.length} of{" "}
+              {dayRows.length.toLocaleString("en-US")} times.
+            </span>
+            <Link
+              href={showAllHref}
+              prefetch={false}
+              rel="nofollow"
+              scroll={false}
+              className="paper-link inline-flex min-h-[44px] items-center"
+            >
+              Show all
+            </Link>
+          </p>
+        )}
         {dayRows.length > 0 && view === "prime" ? (
           // Prime is the showcase — render the rare slots as the big
           // shareable tiles instead of a compact list. 1 col on phones,
           // 2 on wider screens.
-          <div
-            data-tee-group
-            className="peer grid grid-cols-1 gap-4 border-t-2 border-ink px-3 pb-2 pr-4 pt-4 data-[tee-empty]:hidden sm:grid-cols-2"
-          >
-            {shownRows.map((r) => (
-              <DropCard
-                key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
-                drop={{ row: r, kind: "prime" }}
-              />
-            ))}
-          </div>
+          <>
+            <div
+              data-tee-group
+              className="peer grid grid-cols-1 gap-4 border-t-2 border-ink px-3 pb-2 pr-4 pt-4 data-[tee-empty]:hidden sm:grid-cols-2"
+            >
+              {shownRows.map((r) => (
+                <DropCard
+                  key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
+                  drop={{ row: r, kind: "prime" }}
+                />
+              ))}
+            </div>
+            {passedNote}
+          </>
         ) : dayRows.length > 0 ? (
           <>
             {listNotes.text && (
@@ -715,37 +779,57 @@ export async function HomeView({
               </div>
             )}
             <TeeColHead />
-            <ul data-tee-group className="tee-list peer data-[tee-empty]:hidden">
-              {shownRows.map((r) => (
-                <TeeTimeRowItem
-                  key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
-                  row={r}
-                  baselines={dealBaselines}
-                  showArea={showAreaTags}
-                  omit={listNotes.omit}
-                />
+            {/* The list, in up to three runs with the drops and the email
+                card between them on the default view (see rowRuns). Only
+                the last run is the `peer` the "times have passed" note
+                watches: rows are in time order, so it empties last. */}
+            <div className="tee-split">
+              {rowRuns.map((run, i) => (
+                <Fragment key={i}>
+                  {run.rows.length > 0 && (
+                    <ul
+                      data-tee-group
+                      className={
+                        "tee-list data-[tee-empty]:hidden" +
+                        (i === lastRunIdx ? " peer" : "")
+                      }
+                    >
+                      {run.rows.map((r) => (
+                        <TeeTimeRowItem
+                          key={`${r.courses?.slug ?? "x"}-${r.tee_time_at}-${r.holes}`}
+                          row={r}
+                          baselines={dealBaselines}
+                          showArea={showAreaTags}
+                          omit={listNotes.omit}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  {run.after}
+                </Fragment>
               ))}
-            </ul>
+              {passedNote}
+            </div>
           </>
         ) : (
           // The day has tee times, just none in the selected time-of-day
           // window. (allDayRows is non-empty here — a fully empty day routes
           // to the empty-state branch above instead.)
-          <div className="border-t-2 border-ink p-8 text-center text-sm text-soft">
-            <p className="font-display text-2xl uppercase tracking-wider text-black">
-              No {timeFilter} tee times
-            </p>
-            <p className="mt-1 text-sm text-soft">
-              This day has {allDayRows.length} other{" "}
-              {allDayRows.length === 1 ? "time" : "times"}. Try a different
-              time of day above.
-            </p>
-          </div>
+          <>
+            <div className="border-t-2 border-ink p-8 text-center text-sm text-soft">
+              <p className="font-display text-2xl uppercase tracking-wider text-black">
+                No {timeFilter} tee times
+              </p>
+              <p className="mt-1 text-sm text-soft">
+                This day has {allDayRows.length} other{" "}
+                {allDayRows.length === 1 ? "time" : "times"}. Try a different
+                time of day above.
+              </p>
+            </div>
+            {dropsBand}
+            {formBand}
+          </>
         )}
-        {/* Revealed by Freshness once every row above has teed off. */}
-        <p className="hidden border-b-2 border-ink p-6 text-center text-sm text-soft peer-data-[tee-empty]:block">
-          Those times have passed. Pick a later day above.
-        </p>
         {clippedCount > 0 && (
           <div className="space-y-2 px-3 pt-4 text-center">
             <p className="text-sm text-soft">
@@ -753,13 +837,13 @@ export async function HomeView({
               this day.
             </p>
             <Link
-              href={`/?${showAllParts.join("&")}`}
+              href={showAllHref}
               prefetch={false}
               rel="nofollow"
               scroll={false}
               className="paper-btn transition-transform hover:-translate-y-0.5"
             >
-              Show all {dayRows.length} times
+              Show all {dayRows.length.toLocaleString("en-US")} times
             </Link>
           </div>
         )}
@@ -828,6 +912,7 @@ export async function HomeView({
       // sheet's wrapper so the sticky filter bar (which sticks for as long as
       // its parent is on screen) scrolls away instead of covering this text.
       <div className="mt-6 space-y-6">
+        <HomeIntro />
         <HomeCourseDirectory />
         <HomeFaq />
       </div>
